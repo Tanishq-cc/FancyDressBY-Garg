@@ -1,70 +1,28 @@
-# Getting Started with Create React App
+# House of Garg
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+## Run locally
 
-## Available Scripts
+1. Copy `.env.example` to `.env` (Node.js 20 or newer).
+2. Set `MONGODB_URI` and `MONGODB_DB` for your Atlas cluster. Create a database user, allow your development IP in Network Access, and URL-encode special characters in the connection-string credentials.
+3. Set `ADMIN_EMAIL` and a unique `ADMIN_PASSWORD` with at least 12 characters. Admin login is checked by the API and uses an HttpOnly session cookie.
+4. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, and `SMTP_FROM`. Use the sender address authorized by your email provider. Port 465 usually uses `SMTP_SECURE=true`; port 587 usually uses `false`. For Gmail, use an app password rather than your regular account password. Restart the API after changing `.env`.
+5. From the project folder, run `node index.js` (or `npm run start:api`) in one terminal to start the backend on port `3001`.
+6. In another terminal run `npm start` (website on port `3000`) and open <http://localhost:3000>. Keep the API on `3001` in development; the frontend proxies API requests there.
 
-In the project directory, you can run:
+On the first successful admin sign-in, existing browser costumes, bookings, and customer records are copied into an empty Atlas store. Once initialized, admin costume changes and booking changes are saved in MongoDB. Public collection pages refresh the shared catalog on focus and every 30 seconds.
 
-### `npm start`
+The API sends single-use six-digit email verification codes. Codes expire after 10 minutes, can be attempted five times, and cannot be resent to the same address for 60 seconds. The API keeps pending codes in server memory and never returns them to the browser.
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in your browser.
+For a single-process production preview, run `npm run build` and then `npm run start:api`. The Node server serves the build and the verification API on the configured `PORT`.
 
-The page will reload when you make changes.\
-You may also see any lint errors in the console.
+## Important demo limitations
 
-### `npm test`
+MongoDB stores shared costumes, bookings, customer records, and scrypt-hashed customer passwords. Customer accounts require email OTP verification at signup; login only succeeds for registered accounts. Admin and customer sessions use HttpOnly cookies and are kept in API memory, so restarting the API signs users out. Password reset is not implemented yet.
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+Administrators can delete customer accounts from the customer register. Deletion also removes bookings associated with that customer’s current/previous email addresses or phone number and invalidates their active customer sessions.
 
-### `npm run build`
+## Tests
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
-
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
-
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
-
-### `npm run eject`
-
-**Note: this is a one-way operation. Once you `eject`, you can't go back!**
-
-If you aren't satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
-
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you're on your own.
-
-You don't have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn't feel obligated to use this feature. However we understand that this tool wouldn't be useful if you couldn't customize it when you are ready for it.
-
-## Learn More
-
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
-
-To learn React, check out the [React documentation](https://reactjs.org/).
-
-### Code Splitting
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/code-splitting](https://facebook.github.io/create-react-app/docs/code-splitting)
-
-### Analyzing the Bundle Size
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size](https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size)
-
-### Making a Progressive Web App
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app](https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app)
-
-### Advanced Configuration
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/advanced-configuration](https://facebook.github.io/create-react-app/docs/advanced-configuration)
-
-### Deployment
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/deployment](https://facebook.github.io/create-react-app/docs/deployment)
-
-### `npm run build` fails to minify
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
+- `CI=true npm test -- --watchAll=false`
+- `npm run test:api`
+- `npm run build`

@@ -7,6 +7,9 @@
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^13.5.0",
+    "dotenv": "^18.0.10",
+    "mongodb": "^8.0.0",
+    "nodemailer": "^11.1.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-scripts": "5.0.1",
@@ -14,10 +17,13 @@
   },
   "scripts": {
     "start": "react-scripts start",
+    "start:api": "node index.js",
     "build": "react-scripts build",
     "test": "react-scripts test",
+    "test:api": "node --test server/otp-service.test.js server/email-service.test.js server/customer-auth.test.js server/admin-sessions.test.js server/mongo-store.test.js server/api.test.js",
     "eject": "react-scripts eject"
   },
+  "proxy": "http://localhost:3001",
   "eslintConfig": {
     "extends": [
       "react-app",
