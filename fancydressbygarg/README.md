@@ -17,6 +17,8 @@ For a single-process production preview, run `npm run build` and then `npm run s
 
 The development proxy does not deploy the API to Vercel. For a Vercel-hosted frontend, deploy this Node API to a persistent Node host and configure `/api` requests to reach it through a same-origin rewrite. The current API keeps sessions in memory and is not suitable for stateless serverless functions without persistent session storage.
 
+On a Node hosting provider, configure the required environment variables in its dashboard; a checked-in `.env` file is not needed. Keep secrets such as the Atlas URI, admin password, and SMTP password out of source control.
+
 ## Important demo limitations
 
 MongoDB stores shared costumes, bookings, customer records, and scrypt-hashed customer passwords. Customer accounts require email OTP verification at signup; login only succeeds for registered accounts. Admin and customer sessions use HttpOnly cookies and are kept in API memory, so restarting the API signs users out. Password reset is not implemented yet.
