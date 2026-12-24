@@ -2,10 +2,32 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { hashCustomerPassword } = require('./customer-auth');
+const { EventEmitter } = require('node:events');
 
 process.env.ADMIN_EMAIL = 'admin@example.com';
 process.env.ADMIN_PASSWORD = 'a-test-admin-password';
+
+const { hashCustomerPassword } = require('./customer-auth');
+const vercelHandler = require('./vercel-handler');
+test('exports a Vercel function that forwards requests to the shared API server', async () => {
+  let forwarded;
+  const handler = vercelHandler.createVercelHandler(async () => ({
+    server: {
+      emit(...args) {
+        forwarded = args;
+        response.emit('finish');
+      },
+    },
+  }));
+  const request = { method: 'GET', url: '/api/catalog' };
+  const response = new EventEmitter();
+  const vercelRoute = await import('../api/[...path].mjs');
+
+  assert.equal(typeof vercelRoute.default, 'function');
+  assert.deepEqual(vercelRoute.config, { api: { bodyParser: false } });
+  await handler(request, response);
+  assert.deepEqual(forwarded, ['request', request, response]);
+});
 
 const { createServer } = require('./index');
 

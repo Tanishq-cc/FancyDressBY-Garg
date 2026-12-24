@@ -126,7 +126,7 @@ function createMongoStore(database) {
     },
 
     async getCustomerById(id) {
-      return customers.findOne({ _id: id });
+      return customers.findOne({ _id: normalizeCustomerId(id) });
     },
 
     async deleteCustomer(id) {

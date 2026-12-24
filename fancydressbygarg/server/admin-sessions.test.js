@@ -2,7 +2,26 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { createAdminSessions } = require('./admin-sessions');
+const { createAdminSessions, createMongoAdminSessions } = require('./admin-sessions');
+
+function createFakeSessionCollection() {
+  const documents = new Map();
+  return {
+    async createIndex() {},
+    async insertOne(document) {
+      documents.set(document._id, document);
+    },
+    async findOne(filter) {
+      const session = documents.get(filter._id);
+      if (!session || session.expiresAt <= filter.expiresAt.$gt) return null;
+      return session;
+    },
+    async deleteOne(filter) {
+      const existed = documents.delete(filter._id);
+      return { deletedCount: Number(existed) };
+    },
+  };
+}
 
 test('authenticates configured admin credentials and expires HttpOnly sessions', () => {
   let currentTime = 1000;
@@ -31,4 +50,25 @@ test('authenticates configured admin credentials and expires HttpOnly sessions',
 test('rejects missing and short administrator credentials', () => {
   assert.equal(createAdminSessions({ email: '', password: '' }).isConfigured, false);
   assert.equal(createAdminSessions({ email: 'admin@example.com', password: 'short' }).isConfigured, false);
+});
+
+test('shares Mongo-backed administrator sessions across serverless instances', async () => {
+  const collection = createFakeSessionCollection();
+  const options = {
+    email: 'admin@example.com',
+    password: 'a-unique-admin-secret',
+    collection,
+  };
+  const firstInstance = createMongoAdminSessions(options);
+  const secondInstance = createMongoAdminSessions(options);
+  await firstInstance.initialize();
+  const created = await firstInstance.createSession();
+  const request = { headers: { cookie: created.cookie.split(';')[0] } };
+
+  assert.deepEqual(await secondInstance.getSession(request), {
+    email: 'admin@example.com',
+    role: 'Admin',
+  });
+  await secondInstance.clearSession(request);
+  assert.equal(await firstInstance.getSession(request), null);
 });

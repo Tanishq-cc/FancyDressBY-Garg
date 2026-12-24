@@ -1,7 +1,7 @@
 'use strict';
 
 const { promisify } = require('node:util');
-const { randomBytes, scrypt, timingSafeEqual } = require('node:crypto');
+const { createHash, randomBytes, scrypt, timingSafeEqual } = require('node:crypto');
 
 const scryptAsync = promisify(scrypt);
 const PASSWORD_KEY_LENGTH = 64;
@@ -64,4 +64,48 @@ function createCustomerSessions({ secure = false, now = Date.now } = {}) {
   };
 }
 
-module.exports = { createCustomerSessions, hashCustomerPassword, verifyCustomerPassword };
+function createMongoCustomerSessions({ collection, secure = false, now = Date.now }) {
+  const hashToken = (token) => createHash('sha256').update(token).digest('hex');
+  const makeCookie = (token, maxAge) => `${SESSION_COOKIE}=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
+
+  return {
+    async initialize() {
+      await collection.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+      await collection.createIndex({ customerId: 1 });
+    },
+
+    async createSession(customerId) {
+      const token = randomBytes(32).toString('base64url');
+      await collection.insertOne({
+        _id: hashToken(token),
+        customerId: String(customerId),
+        expiresAt: new Date(now() + SESSION_LIFETIME_SECONDS * 1000),
+      });
+      return makeCookie(token, SESSION_LIFETIME_SECONDS);
+    },
+
+    async getSession(request) {
+      const token = readCookie(request);
+      if (!token) return null;
+      const session = await collection.findOne({ _id: hashToken(token), expiresAt: { $gt: new Date(now()) } });
+      return session ? { customerId: session.customerId } : null;
+    },
+
+    async clearSession(request) {
+      const token = readCookie(request);
+      if (token) await collection.deleteOne({ _id: hashToken(token) });
+      return makeCookie('', 0);
+    },
+
+    async revokeCustomer(customerId) {
+      await collection.deleteMany({ customerId: String(customerId) });
+    },
+  };
+}
+
+module.exports = {
+  createCustomerSessions,
+  createMongoCustomerSessions,
+  hashCustomerPassword,
+  verifyCustomerPassword,
+};

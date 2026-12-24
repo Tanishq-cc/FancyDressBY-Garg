@@ -16,12 +16,12 @@ const MAX_BODY_BYTES = 12 * 1024 * 1024;
 const buildDirectory = path.join(__dirname, '..', 'build');
 const mongoUri = process.env.MONGODB_URI;
 const databaseName = process.env.MONGODB_DB || 'house_of_garg';
-const adminSessions = createAdminSessions({
+const defaultAdminSessions = createAdminSessions({
   email: process.env.ADMIN_EMAIL,
   password: process.env.ADMIN_PASSWORD,
   secure: process.env.NODE_ENV === 'production',
 });
-const customerSessions = createCustomerSessions({ secure: process.env.NODE_ENV === 'production' });
+const defaultCustomerSessions = createCustomerSessions({ secure: process.env.NODE_ENV === 'production' });
 
 const otpService = createOtpService({ sendEmail: createSmtpEmailSender() });
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -214,7 +214,11 @@ function cancelledRecord(booking, cancelledBy) {
   };
 }
 
-function createServer(store, { otp = otpService } = {}) {
+function createServer(store, {
+  otp = otpService,
+  adminSessions = defaultAdminSessions,
+  customerSessions = defaultCustomerSessions,
+} = {}) {
   const loginAttempts = new Map();
   const server = http.createServer(async (request, response) => {
     let requestUrl;
@@ -230,7 +234,7 @@ function createServer(store, { otp = otpService } = {}) {
         const body = await readJsonBody(request);
         const result = pathname.endsWith('send-otp')
           ? await otp.send(body.email)
-          : otp.verify(body.email, body.code);
+          : await otp.verify(body.email, body.code);
         respondJson(response, result.status, { message: result.message });
         return;
       }
@@ -248,7 +252,7 @@ function createServer(store, { otp = otpService } = {}) {
           respondJson(response, 409, { message: 'An account already exists for this email. Please log in.' });
           return;
         }
-        if (!otp.consumeVerified(email)) {
+        if (!await otp.consumeVerified(email)) {
           respondJson(response, 403, { message: 'Verify this email address before creating the account.' });
           return;
         }
@@ -269,7 +273,7 @@ function createServer(store, { otp = otpService } = {}) {
           return;
         }
         respondJson(response, 201, { customer: publicCustomer(customer) }, {
-          'Set-Cookie': customerSessions.createSession(customer._id),
+          'Set-Cookie': await customerSessions.createSession(customer._id),
         });
         return;
       }
@@ -299,13 +303,13 @@ function createServer(store, { otp = otpService } = {}) {
         }
         loginAttempts.delete(clientAddress);
         respondJson(response, 200, { customer: publicCustomer(customer) }, {
-          'Set-Cookie': customerSessions.createSession(customer._id),
+          'Set-Cookie': await customerSessions.createSession(customer._id),
         });
         return;
       }
 
       if (pathname === '/api/auth/customer/session' && request.method === 'GET') {
-        const session = customerSessions.getSession(request);
+        const session = await customerSessions.getSession(request);
         const customer = session ? await store.getCustomerById(session.customerId) : null;
         respondJson(response, customer ? 200 : 401, customer
           ? { customer: publicCustomer(customer) }
@@ -314,12 +318,12 @@ function createServer(store, { otp = otpService } = {}) {
       }
 
       if (pathname === '/api/auth/customer/logout' && request.method === 'POST') {
-        respondJson(response, 200, { message: 'Signed out.' }, { 'Set-Cookie': customerSessions.clearSession(request) });
+        respondJson(response, 200, { message: 'Signed out.' }, { 'Set-Cookie': await customerSessions.clearSession(request) });
         return;
       }
 
       if (pathname === '/api/auth/customer/profile' && request.method === 'PUT') {
-        const session = customerSessions.getSession(request);
+        const session = await customerSessions.getSession(request);
         if (!session) {
           respondJson(response, 401, { message: 'Customer sign-in is required.' });
           return;
@@ -385,13 +389,13 @@ function createServer(store, { otp = otpService } = {}) {
       }
 
       if (pathname === '/api/auth/admin/session' && request.method === 'GET') {
-        const admin = adminSessions.getSession(request);
+        const admin = await adminSessions.getSession(request);
         respondJson(response, admin ? 200 : 401, admin ? { admin } : { message: 'Admin session expired.' });
         return;
       }
 
       if (pathname === '/api/auth/admin/logout' && request.method === 'POST') {
-        respondJson(response, 200, { message: 'Signed out.' }, { 'Set-Cookie': adminSessions.clearSession(request) });
+        respondJson(response, 200, { message: 'Signed out.' }, { 'Set-Cookie': await adminSessions.clearSession(request) });
         return;
       }
 
@@ -401,7 +405,7 @@ function createServer(store, { otp = otpService } = {}) {
       }
 
       if (pathname === '/api/admin/dashboard' && request.method === 'GET') {
-        if (!adminSessions.getSession(request)) {
+        if (!await adminSessions.getSession(request)) {
           respondJson(response, 401, { message: 'Admin sign-in is required.' });
           return;
         }
@@ -410,7 +414,7 @@ function createServer(store, { otp = otpService } = {}) {
       }
 
       if (pathname === '/api/admin/bootstrap' && request.method === 'POST') {
-        if (!adminSessions.getSession(request)) {
+        if (!await adminSessions.getSession(request)) {
           respondJson(response, 401, { message: 'Admin sign-in is required.' });
           return;
         }
@@ -426,7 +430,7 @@ function createServer(store, { otp = otpService } = {}) {
 
       const adminCostumeMatch = pathname.match(/^\/api\/admin\/costumes\/([^/]+)$/);
       if (pathname === '/api/admin/costumes' && request.method === 'POST') {
-        if (!adminSessions.getSession(request)) {
+        if (!await adminSessions.getSession(request)) {
           respondJson(response, 401, { message: 'Admin sign-in is required.' });
           return;
         }
@@ -439,7 +443,7 @@ function createServer(store, { otp = otpService } = {}) {
         return;
       }
       if (adminCostumeMatch && ['PUT', 'DELETE'].includes(request.method)) {
-        if (!adminSessions.getSession(request)) {
+        if (!await adminSessions.getSession(request)) {
           respondJson(response, 401, { message: 'Admin sign-in is required.' });
           return;
         }
@@ -461,7 +465,7 @@ function createServer(store, { otp = otpService } = {}) {
 
       const adminCustomerMatch = pathname.match(/^\/api\/admin\/customers\/([^/]+)$/);
       if (adminCustomerMatch && request.method === 'DELETE') {
-        if (!adminSessions.getSession(request)) {
+        if (!await adminSessions.getSession(request)) {
           respondJson(response, 401, { message: 'Admin sign-in is required.' });
           return;
         }
@@ -471,7 +475,7 @@ function createServer(store, { otp = otpService } = {}) {
           respondJson(response, 404, { message: 'Customer not found.' });
           return;
         }
-        customerSessions.revokeCustomer(deletedCustomerId);
+        await customerSessions.revokeCustomer(deletedCustomerId);
         respondJson(response, 200, {
           message: 'Customer and booking history deleted.',
           dashboard: await store.getDashboard(),
@@ -480,7 +484,7 @@ function createServer(store, { otp = otpService } = {}) {
       }
 
       if (pathname === '/api/admin/bookings' && request.method === 'POST') {
-        if (!adminSessions.getSession(request)) {
+        if (!await adminSessions.getSession(request)) {
           respondJson(response, 401, { message: 'Admin sign-in is required.' });
           return;
         }
@@ -491,7 +495,7 @@ function createServer(store, { otp = otpService } = {}) {
 
       const adminBookingMatch = pathname.match(/^\/api\/admin\/bookings\/([^/]+)$/);
       if (adminBookingMatch && request.method === 'PATCH') {
-        if (!adminSessions.getSession(request)) {
+        if (!await adminSessions.getSession(request)) {
           respondJson(response, 401, { message: 'Admin sign-in is required.' });
           return;
         }
@@ -524,7 +528,7 @@ function createServer(store, { otp = otpService } = {}) {
 
       const customerCancelMatch = pathname.match(/^\/api\/bookings\/([^/]+)\/cancel$/);
       if (customerCancelMatch && request.method === 'POST') {
-        const session = customerSessions.getSession(request);
+        const session = await customerSessions.getSession(request);
         if (!session) {
           respondJson(response, 401, { message: 'Customer sign-in is required.' });
           return;
