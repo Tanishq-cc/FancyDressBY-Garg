@@ -856,6 +856,20 @@ test('switches between light and dark themes and remembers the selection', () =>
   expect(window.localStorage.getItem('house-of-garg-theme')).toBe('dark');
 });
 
+test('renders when browser storage quota is exceeded', () => {
+  const setItemSpy = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    const error = new Error('The quota has been exceeded.');
+    error.name = 'QuotaExceededError';
+    throw error;
+  });
+
+  render(<App />);
+  setItemSpy.mockRestore();
+
+  expect(screen.getByRole('heading', { name: 'Big dreams deserve great costumes.' })).toBeInTheDocument();
+  expect(screen.getByText('Browser storage is full. Some changes may not be saved on this device.')).toBeInTheDocument();
+});
+
 test('requires a verified email before completing user sign-up', async () => {
   render(<App />);
 

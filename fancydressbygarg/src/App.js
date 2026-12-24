@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './App.css';
 import { AdminBulkEnquiries, AdminRentalCalendar, RentalCalendar, SchoolGroupBookings, SizeProfiles } from './FeatureWorkflows';
 
@@ -37,6 +37,16 @@ const getCustomerKey = (customer) => (typeof customer.phone === 'string' ? custo
 const isCustomerAccount = (customer) => customer
   && typeof customer.name === 'string'
   && typeof customer.email === 'string';
+
+const saveLocalValue = (key, value) => {
+  try {
+    window.localStorage.setItem(key, value);
+    return true;
+  } catch (error) {
+    if (error?.name === 'QuotaExceededError') return false;
+    throw error;
+  }
+};
 
 const requestApi = async (url, { body, headers = {}, ...options } = {}) => {
   const response = await fetch(url, {
@@ -340,6 +350,12 @@ function App() {
   const [otpBusy, setOtpBusy] = useState(false);
   const [signupEmail, setSignupEmail] = useState('');
   const [notice, setNotice] = useState('');
+  const persistLocalValue = useCallback((key, value) => {
+    if (!saveLocalValue(key, value)) {
+      setNotice('Browser storage is full. Some changes may not be saved on this device.');
+      window.setTimeout(() => setNotice(''), 2800);
+    }
+  }, []);
   const dashboardCache = useRef({ dresses, bookings, users });
   const customerAuthRequestVersion = useRef(0);
   const restoreCustomerSessionOnMount = useRef(currentUser?.role !== 'Admin');
@@ -378,21 +394,21 @@ function App() {
   }, [authOpen, authRole, currentUser]);
 
   useEffect(() => {
-    window.localStorage.setItem(BOOKINGS_STORAGE_KEY, JSON.stringify(bookings.map((booking) => {
+    persistLocalValue(BOOKINGS_STORAGE_KEY, JSON.stringify(bookings.map((booking) => {
       const publicBooking = { ...booking };
       delete publicBooking.sizeProfileSnapshot;
       return publicBooking;
     })));
-  }, [bookings]);
+  }, [bookings, persistLocalValue]);
 
   useEffect(() => {
-    window.localStorage.setItem(DRESSES_STORAGE_KEY, JSON.stringify(dresses));
-  }, [dresses]);
+    persistLocalValue(DRESSES_STORAGE_KEY, JSON.stringify(dresses));
+  }, [dresses, persistLocalValue]);
 
   useEffect(() => {
-    if (currentUser) window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(currentUser));
+    if (currentUser) persistLocalValue(SESSION_STORAGE_KEY, JSON.stringify(currentUser));
     else window.localStorage.removeItem(SESSION_STORAGE_KEY);
-  }, [currentUser]);
+  }, [currentUser, persistLocalValue]);
 
   useEffect(() => {
     if (!restoreCustomerSessionOnMount.current) return undefined;
@@ -417,8 +433,8 @@ function App() {
   }, []);
 
   useEffect(() => {
-    window.localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(users));
-  }, [users]);
+    persistLocalValue(USERS_STORAGE_KEY, JSON.stringify(users));
+  }, [users, persistLocalValue]);
 
   useEffect(() => {
     if (currentUser?.role !== 'User') {
@@ -573,11 +589,9 @@ function App() {
   }, [currentUser?.role]);
 
   const toggleTheme = () => {
-    setTheme((currentTheme) => {
-      const nextTheme = currentTheme === 'dark' ? 'light' : 'dark';
-      window.localStorage.setItem('house-of-garg-theme', nextTheme);
-      return nextTheme;
-    });
+    const nextTheme = theme === 'dark' ? 'light' : 'dark';
+    persistLocalValue('house-of-garg-theme', nextTheme);
+    setTheme(nextTheme);
   };
 
   const openAuth = (role = 'User') => {
@@ -932,7 +946,7 @@ function App() {
     }
     const deletedDressIds = new Set(JSON.parse(window.localStorage.getItem(DELETED_DRESSES_STORAGE_KEY) || '[]'));
     deletedDressIds.add(dress.id);
-    window.localStorage.setItem(DELETED_DRESSES_STORAGE_KEY, JSON.stringify([...deletedDressIds]));
+    persistLocalValue(DELETED_DRESSES_STORAGE_KEY, JSON.stringify([...deletedDressIds]));
     setDresses((items) => items.filter((item) => item.id !== dress.id));
     if (selectedDressId === dress.id) {
       setSelectedDressId(null);
