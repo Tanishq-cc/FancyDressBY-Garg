@@ -23,6 +23,13 @@ MongoDB stores shared costumes, bookings, customer records, and scrypt-hashed cu
 
 Administrators can delete customer accounts from the customer register. Deletion also removes bookings associated with that customer’s current/previous email addresses or phone number and invalidates their active customer sessions.
 
+## Rentals, family sizes, and group bookings
+
+- Online rental requests start as **Pending** and reserve the requested costume quantity until an administrator approves, rejects, or cancels them. In-store rentals remain immediately confirmed. Booking creation, date changes, and group conversion use MongoDB transactions to serialize inventory changes; use an Atlas replica set or another MongoDB deployment that supports transactions.
+- Customers can save multiple private size profiles from **My Account**. Only the signed-in customer can list, edit, or delete their profiles. A booking stores a fitting snapshot only when a customer selects a profile; it is available to administrators with that booking and is excluded from the public catalog and browser booking cache.
+- **School & group bookings** accepts multi-costume enquiries. Customers can check status using the enquiry ID and the contact email. Administrators can review stock, prepare, print, and email quotations through the configured SMTP server, record manual advances and balances, and convert confirmed enquiries into bookings. No payment gateway or paid API is used.
+- Admins manage daily, weekly, and monthly rental schedules in **Rental calendar**, including pending approvals, date changes/extensions, returns, overdue rentals, and damaged stock. Rental stock remains aggregated by costume rather than tracked by individually serialized garments or size.
+
 ## Tests
 
 - `CI=true npm test -- --watchAll=false`

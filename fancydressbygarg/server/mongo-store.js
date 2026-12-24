@@ -22,6 +22,34 @@ function createMongoStore(database) {
   const bookings = database.collection('bookings');
   const customers = database.collection('customers');
   const metadata = database.collection('app_metadata');
+  const sizeProfiles = database.collection('customer_size_profiles');
+  const bulkEnquiries = database.collection('bulk_enquiries');
+
+  async function withInventoryTransaction(work) {
+    const client = database.client;
+    if (!client || typeof client.startSession !== 'function') {
+      throw new Error('MongoDB transactions are required for inventory-safe booking changes.');
+    }
+    const session = client.startSession();
+    try {
+      let result;
+      await session.withTransaction(async () => {
+        result = await work(session);
+      });
+      return result;
+    } finally {
+      await session.endSession();
+    }
+  }
+
+  async function incrementInventoryRevision(dressId, session) {
+    const result = await costumes.updateOne(
+      { id: dressId },
+      { $inc: { inventoryRevision: 1 } },
+      { session },
+    );
+    return result.matchedCount > 0;
+  }
 
   return {
     async initialize() {
@@ -29,6 +57,8 @@ function createMongoStore(database) {
         costumes.createIndex({ id: 1 }, { unique: true }),
         bookings.createIndex({ id: 1 }, { unique: true }),
         customers.createIndex({ email: 1 }, { unique: true, sparse: true }),
+        sizeProfiles.createIndex({ customerId: 1, id: 1 }, { unique: true }),
+        bulkEnquiries.createIndex({ id: 1 }, { unique: true }),
       ]);
     },
 
@@ -115,6 +145,205 @@ function createMongoStore(database) {
         created: result.upsertedCount > 0,
         booking: withoutMongoId(await bookings.findOne({ id: booking.id })),
       };
+    },
+
+    async reserveBooking(booking, isAvailable) {
+      return withInventoryTransaction(async (session) => {
+        if (!await incrementInventoryRevision(booking.dressId, session)) {
+          return { created: false, available: false };
+        }
+        const [dress, bookingRecords] = await Promise.all([
+          costumes.findOne({ id: booking.dressId }, { session }),
+          bookings.find({}, { session }).toArray(),
+        ]);
+        if (!dress || !isAvailable(dress, bookingRecords)) {
+          return { created: false, available: false };
+        }
+        const currentBooking = { ...booking, dressName: dress.name };
+        await bookings.insertOne(currentBooking, { session });
+        const email = currentBooking.customerEmail?.trim().toLowerCase();
+        const filter = email ? { email } : { phone: currentBooking.customerPhone };
+        const { customerName, customerPhone, customerAddress } = currentBooking;
+        await customers.updateOne(filter, {
+          $set: {
+            name: customerName,
+            phone: customerPhone,
+            address: customerAddress,
+            ...(email ? { email } : {}),
+          },
+          $setOnInsert: { joined: currentBooking.createdAt, status: 'Active' },
+          $inc: { orders: 1 },
+        }, { upsert: true, session });
+        const customer = await customers.findOne(filter, { session });
+        return {
+          created: true,
+          available: true,
+          booking: currentBooking,
+          customer: withoutMongoId(customer),
+        };
+      });
+    },
+
+    async updateBookingWithInventory(id, updateBooking) {
+      return withInventoryTransaction(async (session) => {
+        const bookingId = normalizeId(id);
+        const booking = await bookings.findOne({ id: bookingId }, { session });
+        if (!booking) return { updated: false, notFound: true };
+        if (!await incrementInventoryRevision(booking.dressId, session)) {
+          return { updated: false, notFound: true };
+        }
+        const [dress, bookingRecords] = await Promise.all([
+          costumes.findOne({ id: booking.dressId }, { session }),
+          bookings.find({}, { session }).toArray(),
+        ]);
+        const result = await updateBooking(withoutMongoId(booking), dress, bookingRecords);
+        if (!result) return { updated: false, conflict: true };
+        const updated = result.booking || result;
+        const { id: ignoredId, _id, ...fields } = updated;
+        if (result.costume) {
+          const { id: ignoredCostumeId, _id: ignoredMongoId, ...costumeFields } = result.costume;
+          await costumes.updateOne({ id: dress.id }, { $set: costumeFields }, { session });
+        }
+        await bookings.updateOne({ id: bookingId }, { $set: fields }, { session });
+        return { updated: true, booking: withoutMongoId(await bookings.findOne({ id: bookingId }, { session })) };
+      });
+    },
+
+    async getCustomerSizeProfile(customerId, id) {
+      const profile = withoutMongoId(await sizeProfiles.findOne({
+        id: String(id),
+        customerId: normalizeCustomerId(customerId),
+      }));
+      if (!profile) return null;
+      const { customerId: ignoredOwnerId, ...safeProfile } = profile;
+      return safeProfile;
+    },
+
+    async getCustomerSizeProfiles(customerId) {
+      const ownerId = normalizeCustomerId(customerId);
+      return (await sizeProfiles.find({ customerId: ownerId }).sort({ createdAt: 1 }).toArray())
+        .map(withoutMongoId)
+        .map(({ customerId: ignoredOwnerId, ...profile }) => profile);
+    },
+
+    async saveCustomerSizeProfile(customerId, profile) {
+      const ownerId = normalizeCustomerId(customerId);
+      const { id, ...fields } = profile;
+      await sizeProfiles.updateOne(
+        { id, customerId: ownerId },
+        { $set: fields, $setOnInsert: { id, customerId: ownerId } },
+        { upsert: true },
+      );
+      const saved = withoutMongoId(await sizeProfiles.findOne({ id, customerId: ownerId }));
+      if (!saved) return null;
+      const { customerId: ignoredOwnerId, ...safeProfile } = saved;
+      return safeProfile;
+    },
+
+    async updateCustomerSizeProfile(customerId, profile) {
+      const ownerId = normalizeCustomerId(customerId);
+      const { id, ...fields } = profile;
+      const result = await sizeProfiles.updateOne(
+        { id: String(id), customerId: ownerId },
+        { $set: fields },
+      );
+      if (!result.matchedCount) return null;
+      return this.getCustomerSizeProfile(customerId, id);
+    },
+
+    async deleteCustomerSizeProfile(customerId, id) {
+      const result = await sizeProfiles.deleteOne({
+        id: String(id),
+        customerId: normalizeCustomerId(customerId),
+      });
+      return result.deletedCount > 0;
+    },
+
+    async createBulkEnquiry(enquiry) {
+      await bulkEnquiries.insertOne(enquiry);
+      return withoutMongoId(await bulkEnquiries.findOne({ id: enquiry.id }));
+    },
+
+    async getBulkEnquiries() {
+      return (await bulkEnquiries.find({}).sort({ createdAt: -1 }).toArray()).map(withoutMongoId);
+    },
+
+    async getBulkEnquiry(id) {
+      return withoutMongoId(await bulkEnquiries.findOne({ id: String(id) }));
+    },
+
+    async getPublicBulkEnquiry(id, email) {
+      const enquiry = await bulkEnquiries.findOne({
+        id: String(id),
+        email: String(email || '').trim().toLowerCase(),
+      });
+      return enquiry ? {
+        id: enquiry.id,
+        status: enquiry.status,
+        updatedAt: enquiry.updatedAt,
+      } : null;
+    },
+
+    async updateBulkEnquiry(id, fields) {
+      const { id: ignoredId, ...updates } = fields;
+      const result = await bulkEnquiries.updateOne(
+        { id: String(id) },
+        { $set: updates },
+      );
+      return result.matchedCount
+        ? withoutMongoId(await bulkEnquiries.findOne({ id: String(id) }))
+        : null;
+    },
+
+    async convertBulkEnquiry(id, bookingRecords, isAvailable) {
+      return withInventoryTransaction(async (session) => {
+        const enquiryId = String(id);
+        const enquiry = await bulkEnquiries.findOne({ id: enquiryId }, { session });
+        if (!enquiry) return { converted: false, notFound: true };
+        if (enquiry.status !== 'Confirmed') return { converted: false, conflict: true };
+        const dressIds = [...new Set(bookingRecords.map((booking) => booking.dressId))]
+          .sort((first, second) => String(first).localeCompare(String(second)));
+        for (const dressId of dressIds) {
+          if (!await incrementInventoryRevision(dressId, session)) {
+            return { converted: false, conflict: true };
+          }
+        }
+        const [dresses, existingBookings] = await Promise.all([
+          costumes.find({ id: { $in: dressIds } }, { session }).toArray(),
+          bookings.find({}, { session }).toArray(),
+        ]);
+        let projectedBookings = existingBookings;
+        for (const booking of bookingRecords) {
+          const dress = dresses.find((item) => String(item.id) === String(booking.dressId));
+          if (!dress || !isAvailable(dress, projectedBookings, booking)) {
+            return { converted: false, conflict: true };
+          }
+          projectedBookings = [...projectedBookings, booking];
+        }
+        if (bookingRecords.length) await bookings.insertMany(bookingRecords, { session, ordered: true });
+        for (const booking of bookingRecords) {
+          const email = booking.customerEmail?.trim().toLowerCase();
+          const filter = email ? { email } : { phone: booking.customerPhone };
+          await customers.updateOne(filter, {
+            $set: {
+              name: booking.customerName,
+              phone: booking.customerPhone,
+              address: booking.customerAddress,
+              ...(email ? { email } : {}),
+            },
+            $setOnInsert: { joined: booking.createdAt, status: 'Active' },
+            $inc: { orders: 1 },
+          }, { upsert: true, session });
+        }
+        await bulkEnquiries.updateOne({ id: enquiryId }, {
+          $set: {
+            status: 'Processing',
+            bookingIds: bookingRecords.map((booking) => booking.id),
+            updatedAt: new Date().toISOString(),
+          },
+        }, { session });
+        return { converted: true, bookings: bookingRecords };
+      });
     },
 
     async getBooking(id) {

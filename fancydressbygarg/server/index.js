@@ -25,6 +25,51 @@ const defaultCustomerSessions = createCustomerSessions({ secure: process.env.NOD
 
 const otpService = createOtpService({ sendEmail: createSmtpEmailSender() });
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const BULK_STATUSES = ['Pending', 'Under Review', 'Quotation Sent', 'Confirmed', 'Processing', 'Completed', 'Rejected'];
+
+function isDateInput(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10) === value;
+}
+
+function sanitizeSizeProfile(body) {
+  const name = String(body.name || '').trim();
+  const numericFields = ['age', 'height', 'chest', 'waist', 'shoulder'];
+  const values = Object.fromEntries(numericFields.map((field) => [field, Number(body[field])]));
+  if (!name || name.length > 80 || numericFields.some((field) =>
+    !Number.isFinite(values[field]) || values[field] <= 0 || values[field] > 300)
+  ) return null;
+  const shoeSize = String(body.shoeSize || '').trim();
+  const notes = String(body.notes || '').trim();
+  if (shoeSize.length > 30 || notes.length > 1000) return null;
+  return { name, ...values, shoeSize, notes };
+}
+
+function sanitizeBulkRequirements(requirements) {
+  if (!Array.isArray(requirements) || requirements.length < 1 || requirements.length > 50) return null;
+  const sanitized = requirements.map((requirement) => {
+    const costumeName = String(requirement.costumeName || '').trim();
+    const quantity = Number(requirement.quantity);
+    const ageGroup = String(requirement.ageGroup || '').trim();
+    const preferredSizes = String(requirement.preferredSizes || '').trim();
+    const mode = requirement.mode === 'buy' ? 'buy' : requirement.mode === 'rent' ? 'rent' : null;
+    const quotedUnitPrice = requirement.quotedUnitPrice === undefined ? 0 : Number(requirement.quotedUnitPrice);
+    if (!costumeName || costumeName.length > 120 || !Number.isInteger(quantity) || quantity < 1 || quantity > 1000
+      || ageGroup.length > 80 || preferredSizes.length > 250 || !mode
+      || !Number.isFinite(quotedUnitPrice) || quotedUnitPrice < 0 || quotedUnitPrice > 10000000) return null;
+    return {
+      id: String(requirement.id || randomUUID()),
+      costumeName,
+      quantity,
+      ageGroup,
+      preferredSizes,
+      mode,
+      quotedUnitPrice,
+    };
+  });
+  return sanitized.every(Boolean) ? sanitized : null;
+}
 
 function publicCustomer(customer) {
   if (!customer) return null;
@@ -80,7 +125,7 @@ function rentalDayCount(startDate, endDate) {
 }
 
 function rentalAvailabilityEnd(booking, today) {
-  if (booking.returnStatus === 'Returned' && booking.returnedAt) {
+  if (['Returned', 'Damaged'].includes(booking.returnStatus) && booking.returnedAt) {
     const availableDate = new Date(`${booking.returnedAt}T12:00:00`);
     availableDate.setDate(availableDate.getDate() + 1);
     return todayInputFor(availableDate);
@@ -90,7 +135,8 @@ function rentalAvailabilityEnd(booking, today) {
 }
 
 function getAvailableQuantity(dress, bookings, mode, startDate, endDate, today) {
-  const active = bookings.filter((booking) => booking.dressId === dress.id && booking.status !== 'Cancelled');
+  const active = bookings.filter((booking) =>
+    String(booking.dressId) === String(dress.id) && !['Cancelled', 'Rejected'].includes(booking.status));
   const purchases = active.filter((booking) => booking.mode === 'buy').reduce((total, booking) => total + booking.quantity, 0);
   const rentals = active.filter((booking) => booking.mode === 'rent');
   let reservedForRent = 0;
@@ -109,18 +155,7 @@ function getAvailableQuantity(dress, bookings, mode, startDate, endDate, today) 
   return Math.max(0, dress.stock - purchases - reservedForRent);
 }
 
-function bookingCustomer(booking) {
-  return {
-    name: booking.customerName,
-    email: booking.customerEmail,
-    phone: booking.customerPhone,
-    address: booking.customerAddress,
-    joined: booking.createdAt,
-    status: 'Active',
-  };
-}
-
-async function saveNewBooking(store, requestBody, bookingSource) {
+async function saveNewBooking(store, requestBody, bookingSource, { customerId } = {}) {
   const mode = requestBody.mode === 'buy' ? 'buy' : requestBody.mode === 'rent' ? 'rent' : null;
   const quantity = Number(requestBody.quantity);
   const customerName = String(requestBody.customerName || '').trim();
@@ -141,12 +176,24 @@ async function saveNewBooking(store, requestBody, bookingSource) {
   const startDate = mode === 'rent' ? String(requestBody.startDate || '') : null;
   const endDate = mode === 'rent' ? String(requestBody.endDate || '') : null;
   const today = todayInput();
-  if (mode === 'rent' && (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)
+  if (mode === 'rent' && (!isDateInput(startDate) || !isDateInput(endDate)
     || startDate < today || endDate <= startDate)) {
     return { status: 400, message: 'Choose a valid rental start date and return date.' };
   }
+  if (mode === 'rent' && rentalDayCount(startDate, endDate) > 365) {
+    return { status: 400, message: 'Rental periods cannot exceed 365 days.' };
+  }
   if (getAvailableQuantity(dress, catalog.bookings, mode, startDate, endDate, today) < quantity) {
     return { status: 409, message: 'Not enough pieces are available for those dates.' };
+  }
+
+  let sizeProfile = null;
+  if (requestBody.sizeProfileId) {
+    if (bookingSource !== 'Online' || !customerId || typeof store.getCustomerSizeProfile !== 'function') {
+      return { status: 401, message: 'Sign in to use a saved size profile.' };
+    }
+    sizeProfile = await store.getCustomerSizeProfile(customerId, requestBody.sizeProfileId);
+    if (!sizeProfile) return { status: 404, message: 'Saved size profile not found for this account.' };
   }
 
   const rentalDays = mode === 'rent' ? rentalDayCount(startDate, endDate) : 0;
@@ -166,19 +213,24 @@ async function saveNewBooking(store, requestBody, bookingSource) {
     rentTotal,
     depositAmount,
     depositRefunded: false,
-    returnStatus: mode === 'rent' ? 'Out' : null,
+    returnStatus: mode === 'rent' ? bookingSource === 'Online' ? 'Pending' : 'Out' : null,
     total: mode === 'rent' ? rentTotal + depositAmount : dress.buyPrice * quantity,
     customerName,
     customerPhone,
     customerEmail,
     customerAddress,
     bookingSource,
-    status: 'Confirmed',
+    status: mode === 'rent' && bookingSource === 'Online' ? 'Pending' : 'Confirmed',
+    ...(sizeProfile ? { sizeProfileSnapshot: sizeProfile } : {}),
     createdAt: today,
   };
-  const saved = await store.createBooking(booking);
-  const customer = await store.upsertCustomer(bookingCustomer(saved.booking), { incrementOrders: saved.created });
-  return { status: saved.created ? 201 : 200, booking: saved.booking, customer };
+  if (typeof store.reserveBooking !== 'function') {
+    return { status: 503, message: 'Inventory-safe booking is unavailable. Check the MongoDB transaction configuration.' };
+  }
+  const saved = await store.reserveBooking(booking, (currentDress, currentBookings) =>
+    getAvailableQuantity(currentDress, currentBookings, mode, startDate, endDate, today) >= quantity);
+  if (!saved.available) return { status: 409, message: 'Not enough pieces are available for those dates.' };
+  return { status: 201, booking: saved.booking, customer: saved.customer };
 }
 
 function updatedReturnRecord(booking) {
@@ -218,6 +270,7 @@ function createServer(store, {
   otp = otpService,
   adminSessions = defaultAdminSessions,
   customerSessions = defaultCustomerSessions,
+  emailSender = createSmtpEmailSender(),
 } = {}) {
   const loginAttempts = new Map();
   const server = http.createServer(async (request, response) => {
@@ -363,6 +416,123 @@ function createServer(store, {
         return;
       }
 
+      if (pathname === '/api/customer/size-profiles') {
+        const session = await customerSessions.getSession(request);
+        if (!session) {
+          respondJson(response, 401, { message: 'Customer sign-in is required.' });
+          return;
+        }
+        if (request.method === 'GET') {
+          respondJson(response, 200, { profiles: await store.getCustomerSizeProfiles(session.customerId) });
+          return;
+        }
+        if (request.method === 'POST') {
+          const profile = sanitizeSizeProfile(await readJsonBody(request));
+          if (!profile) {
+            respondJson(response, 400, { message: 'Enter a profile name and valid age and measurements.' });
+            return;
+          }
+          const now = new Date().toISOString();
+          const saved = await store.saveCustomerSizeProfile(session.customerId, {
+            id: randomUUID(),
+            ...profile,
+            createdAt: now,
+            updatedAt: now,
+          });
+          respondJson(response, 201, { profile: saved });
+          return;
+        }
+        respondJson(response, 405, { message: 'Method not allowed.' });
+        return;
+      }
+
+      const customerSizeProfileMatch = pathname.match(/^\/api\/customer\/size-profiles\/([^/]+)$/);
+      if (customerSizeProfileMatch && ['PUT', 'DELETE'].includes(request.method)) {
+        const session = await customerSessions.getSession(request);
+        if (!session) {
+          respondJson(response, 401, { message: 'Customer sign-in is required.' });
+          return;
+        }
+        const id = decodeURIComponent(customerSizeProfileMatch[1]);
+        if (request.method === 'DELETE') {
+          const deleted = await store.deleteCustomerSizeProfile(session.customerId, id);
+          respondJson(response, deleted ? 200 : 404, deleted
+            ? { message: 'Size profile deleted.' }
+            : { message: 'Size profile not found for this account.' });
+          return;
+        }
+        const profile = sanitizeSizeProfile(await readJsonBody(request));
+        if (!profile) {
+          respondJson(response, 400, { message: 'Enter a profile name and valid age and measurements.' });
+          return;
+        }
+        const saved = await store.updateCustomerSizeProfile(session.customerId, {
+          id,
+          ...profile,
+          updatedAt: new Date().toISOString(),
+        });
+        respondJson(response, saved ? 200 : 404, saved
+          ? { profile: saved }
+          : { message: 'Size profile not found for this account.' });
+        return;
+      }
+
+      if (pathname === '/api/bulk-enquiries' && request.method === 'POST') {
+        const body = await readJsonBody(request);
+        const requirements = sanitizeBulkRequirements(body.requirements);
+        const schoolName = String(body.schoolName || '').trim();
+        const contactName = String(body.contactName || '').trim();
+        const phone = String(body.phone || '').trim();
+        const email = String(body.email || '').trim().toLowerCase();
+        const eventName = String(body.eventName || '').trim();
+        const eventDate = String(body.eventDate || '');
+        const fulfillment = body.fulfillment === 'delivery' ? 'delivery' : body.fulfillment === 'pickup' ? 'pickup' : '';
+        const participants = Number(body.participants);
+        const additionalInstructions = String(body.additionalInstructions || '').trim();
+        if (!schoolName || schoolName.length > 150 || !contactName || contactName.length > 120
+          || phone.length < 7 || phone.length > 30 || !EMAIL_PATTERN.test(email)
+          || !eventName || eventName.length > 150 || !isDateInput(eventDate) || eventDate < todayInput()
+          || !fulfillment || !Number.isInteger(participants) || participants < 1 || participants > 10000
+          || additionalInstructions.length > 2000 || !requirements) {
+          respondJson(response, 400, { message: 'Complete the organisation, contact, event, participant, and costume requirement details.' });
+          return;
+        }
+        const now = new Date().toISOString();
+        const enquiry = await store.createBulkEnquiry({
+          id: randomUUID(),
+          schoolName,
+          contactName,
+          phone,
+          email,
+          eventName,
+          eventDate,
+          fulfillment,
+          participants,
+          requirements,
+          additionalInstructions,
+          status: 'Pending',
+          quotation: null,
+          createdAt: now,
+          updatedAt: now,
+        });
+        respondJson(response, 201, {
+          id: enquiry.id,
+          status: enquiry.status,
+          message: 'Your group enquiry was submitted successfully.',
+        });
+        return;
+      }
+
+      const publicEnquiryMatch = pathname.match(/^\/api\/bulk-enquiries\/([^/]+)$/);
+      if (publicEnquiryMatch && request.method === 'GET') {
+        const enquiry = await store.getPublicBulkEnquiry(
+          decodeURIComponent(publicEnquiryMatch[1]),
+          requestUrl.searchParams.get('email'),
+        );
+        respondJson(response, enquiry ? 200 : 404, enquiry || { message: 'No enquiry matched that ID and email address.' });
+        return;
+      }
+
       if (pathname === '/api/auth/admin/login' && request.method === 'POST') {
         if (!adminSessions.isConfigured) {
           respondJson(response, 503, { message: 'Set ADMIN_EMAIL and an ADMIN_PASSWORD of at least 12 characters in .env.' });
@@ -410,6 +580,226 @@ function createServer(store, {
           return;
         }
         respondJson(response, 200, await store.getDashboard());
+        return;
+      }
+
+      if (pathname === '/api/admin/bulk-enquiries' && request.method === 'GET') {
+        if (!await adminSessions.getSession(request)) {
+          respondJson(response, 401, { message: 'Admin sign-in is required.' });
+          return;
+        }
+        respondJson(response, 200, { enquiries: await store.getBulkEnquiries() });
+        return;
+      }
+
+      const sendBulkQuotationMatch = pathname.match(/^\/api\/admin\/bulk-enquiries\/([^/]+)\/send-quotation$/);
+      if (sendBulkQuotationMatch && request.method === 'POST') {
+        if (!await adminSessions.getSession(request)) {
+          respondJson(response, 401, { message: 'Admin sign-in is required.' });
+          return;
+        }
+        const id = decodeURIComponent(sendBulkQuotationMatch[1]);
+        const enquiry = await store.getBulkEnquiry(id);
+        if (!enquiry) {
+          respondJson(response, 404, { message: 'Group enquiry not found.' });
+          return;
+        }
+        if (enquiry.status !== 'Quotation Sent' || !enquiry.quotation) {
+          respondJson(response, 409, { message: 'Save the quotation and set its status to Quotation Sent before emailing it.' });
+          return;
+        }
+        const currency = (amount) => `₹${Number(amount || 0).toLocaleString('en-IN')}`;
+        const lines = enquiry.requirements.map((requirement) =>
+          `${requirement.quantity} × ${requirement.costumeName} (${requirement.mode}, ${currency(requirement.quotedUnitPrice)} each)`);
+        const quoteText = [
+          `Hello ${enquiry.contactName},`,
+          '',
+          `Here is the House of Garg quotation for ${enquiry.eventName} on ${enquiry.eventDate}.`,
+          `Organisation: ${enquiry.schoolName}`,
+          '',
+          'Costume requirements:',
+          ...lines.map((line) => `- ${line}`),
+          '',
+          `Subtotal: ${currency(enquiry.quotation.subtotal)}`,
+          `Bulk discount: ${currency(enquiry.quotation.discount)}`,
+          `Delivery: ${currency(enquiry.quotation.deliveryCharge)}`,
+          `Quotation total: ${currency(enquiry.quotation.total)}`,
+          `Advance recorded: ${currency(enquiry.quotation.advancePaid)}`,
+          `Remaining balance: ${currency(enquiry.quotation.balance)}`,
+          '',
+          `Enquiry reference: ${enquiry.id}`,
+          'Please contact House of Garg to confirm any changes or payment arrangements.',
+        ].join('\n');
+        try {
+          await emailSender({
+            to: enquiry.email,
+            subject: `House of Garg quotation · ${enquiry.eventName}`,
+            text: quoteText,
+          });
+        } catch (error) {
+          if (error.code === 'EMAIL_CONFIGURATION') {
+            respondJson(response, 503, { message: error.message });
+            return;
+          }
+          throw error;
+        }
+        const saved = await store.updateBulkEnquiry(id, {
+          quotation: { ...enquiry.quotation, sentAt: new Date().toISOString() },
+          updatedAt: new Date().toISOString(),
+        });
+        respondJson(response, 200, { enquiry: saved, message: 'Quotation emailed to the contact.' });
+        return;
+      }
+
+      const adminBulkEnquiryMatch = pathname.match(/^\/api\/admin\/bulk-enquiries\/([^/]+)$/);
+      if (adminBulkEnquiryMatch && request.method === 'PATCH') {
+        if (!await adminSessions.getSession(request)) {
+          respondJson(response, 401, { message: 'Admin sign-in is required.' });
+          return;
+        }
+        const id = decodeURIComponent(adminBulkEnquiryMatch[1]);
+        const enquiry = await store.getBulkEnquiry(id);
+        if (!enquiry) {
+          respondJson(response, 404, { message: 'Group enquiry not found.' });
+          return;
+        }
+        const body = await readJsonBody(request);
+        const requirements = body.requirements === undefined
+          ? enquiry.requirements
+          : sanitizeBulkRequirements(body.requirements);
+        const status = body.status === undefined ? enquiry.status : String(body.status);
+        if (!requirements || !BULK_STATUSES.includes(status) || enquiry.status === 'Completed') {
+          respondJson(response, 400, { message: 'This enquiry update is invalid or the enquiry is already completed.' });
+          return;
+        }
+        const previousQuote = enquiry.quotation || {};
+        const discount = body.discount === undefined ? Number(previousQuote.discount || 0) : Number(body.discount);
+        const deliveryCharge = body.deliveryCharge === undefined
+          ? Number(previousQuote.deliveryCharge || 0)
+          : Number(body.deliveryCharge);
+        const subtotal = requirements.reduce((total, line) => total + line.quantity * line.quotedUnitPrice, 0);
+        if (!Number.isFinite(discount) || !Number.isFinite(deliveryCharge)
+          || discount < 0 || deliveryCharge < 0 || discount > subtotal) {
+          respondJson(response, 400, { message: 'Enter valid quotation prices, discount, and delivery charge.' });
+          return;
+        }
+        const total = subtotal - discount + deliveryCharge;
+        const advancePaid = body.advancePaid === undefined
+          ? Math.min(Number(previousQuote.advancePaid || 0), total)
+          : Number(body.advancePaid);
+        if (!Number.isFinite(advancePaid) || advancePaid < 0 || advancePaid > total) {
+          respondJson(response, 400, { message: 'Advance payment must be between zero and the quoted total.' });
+          return;
+        }
+        const saved = await store.updateBulkEnquiry(id, {
+          requirements,
+          status,
+          quotation: {
+            subtotal,
+            discount,
+            deliveryCharge,
+            total,
+            advancePaid,
+            balance: total - advancePaid,
+          },
+          updatedAt: new Date().toISOString(),
+        });
+        respondJson(response, 200, { enquiry: saved });
+        return;
+      }
+
+      const adminBulkConvertMatch = pathname.match(/^\/api\/admin\/bulk-enquiries\/([^/]+)\/convert$/);
+      if (adminBulkConvertMatch && request.method === 'POST') {
+        if (!await adminSessions.getSession(request)) {
+          respondJson(response, 401, { message: 'Admin sign-in is required.' });
+          return;
+        }
+        const id = decodeURIComponent(adminBulkConvertMatch[1]);
+        const enquiry = await store.getBulkEnquiry(id);
+        if (!enquiry) {
+          respondJson(response, 404, { message: 'Group enquiry not found.' });
+          return;
+        }
+        if (enquiry.status !== 'Confirmed' || !isDateInput(enquiry.eventDate) || enquiry.eventDate < todayInput()) {
+          respondJson(response, 409, { message: 'Confirm the quotation and use a future event date before converting this enquiry.' });
+          return;
+        }
+        const dashboard = await store.getDashboard();
+        const bookingRecords = [];
+        const quoteRequirements = enquiry.requirements;
+        const quotedSubtotal = Number(enquiry.quotation?.subtotal)
+          || quoteRequirements.reduce((sum, requirement) => sum + requirement.quantity * requirement.quotedUnitPrice, 0);
+        const quotedDiscount = Number(enquiry.quotation?.discount || 0);
+        const quotedDelivery = Number(enquiry.quotation?.deliveryCharge || 0);
+        let assignedDiscount = 0;
+        let assignedDelivery = 0;
+        for (const [index, requirement] of quoteRequirements.entries()) {
+          const dress = dashboard.dresses.find((item) =>
+            String(item.name).trim().toLowerCase() === requirement.costumeName.trim().toLowerCase());
+          if (!dress) {
+            respondJson(response, 409, { message: `Costume "${requirement.costumeName}" is not in the current inventory.` });
+            return;
+          }
+          const rent = requirement.mode === 'rent';
+          const eventEnd = rent ? new Date(`${enquiry.eventDate}T12:00:00`) : null;
+          if (eventEnd) eventEnd.setDate(eventEnd.getDate() + 1);
+          const endDate = eventEnd ? todayInputFor(eventEnd) : null;
+          const rate = requirement.quotedUnitPrice;
+          const lineSubtotal = rate * requirement.quantity;
+          const isLastLine = index === quoteRequirements.length - 1;
+          const discountShare = isLastLine
+            ? quotedDiscount - assignedDiscount
+            : quotedSubtotal ? quotedDiscount * lineSubtotal / quotedSubtotal : 0;
+          const deliveryShare = isLastLine
+            ? quotedDelivery - assignedDelivery
+            : quotedSubtotal ? quotedDelivery * lineSubtotal / quotedSubtotal : 0;
+          assignedDiscount += discountShare;
+          assignedDelivery += deliveryShare;
+          const lineTotal = lineSubtotal - discountShare + deliveryShare;
+          const now = todayInput();
+          bookingRecords.push({
+            id: randomUUID(),
+            dressId: dress.id,
+            dressName: dress.name,
+            mode: requirement.mode,
+            quantity: requirement.quantity,
+            startDate: rent ? enquiry.eventDate : null,
+            endDate,
+            rentalDays: rent ? 1 : 0,
+            dailyRate: rent ? rate : 0,
+            rentTotal: rent ? lineSubtotal : 0,
+            depositAmount: 0,
+            depositRefunded: false,
+            returnStatus: rent ? 'Out' : null,
+            total: lineTotal,
+            bulkDiscountAllocated: discountShare,
+            bulkDeliveryAllocated: deliveryShare,
+            customerName: enquiry.contactName,
+            customerPhone: enquiry.phone,
+            customerEmail: enquiry.email,
+            customerAddress: '',
+            bookingSource: 'School bulk',
+            status: 'Confirmed',
+            bulkEnquiryId: enquiry.id,
+            createdAt: now,
+          });
+        }
+        const converted = await store.convertBulkEnquiry(id, bookingRecords, (dress, existingBookings, booking) =>
+          getAvailableQuantity(
+            dress,
+            existingBookings,
+            booking.mode,
+            booking.startDate,
+            booking.endDate,
+            todayInput(),
+          ) >= booking.quantity);
+        if (!converted.converted) {
+          respondJson(response, converted.notFound ? 404 : 409, {
+            message: converted.notFound ? 'Group enquiry not found.' : 'Inventory is no longer available for one or more requested costumes.',
+          });
+          return;
+        }
+        respondJson(response, 200, { bookings: converted.bookings, message: 'Group enquiry converted to bookings.' });
         return;
       }
 
@@ -500,28 +890,87 @@ function createServer(store, {
           return;
         }
         const id = decodeURIComponent(adminBookingMatch[1]);
-        const booking = await store.getBooking(id);
-        if (!booking) {
+        const body = await readJsonBody(request);
+        const today = todayInput();
+        const result = await store.updateBookingWithInventory(id, (booking, dress, bookingRecords) => {
+          if (body.action === 'approve' && booking.status === 'Pending' && booking.mode === 'rent') {
+            return { ...booking, status: 'Confirmed', returnStatus: 'Out', approvedAt: today };
+          }
+          if (body.action === 'reject' && booking.status === 'Pending') {
+            return {
+              ...booking,
+              status: 'Rejected',
+              returnStatus: booking.mode === 'rent' ? 'Rejected' : booking.returnStatus,
+              rejectedAt: today,
+            };
+          }
+          if (body.action === 'return' && booking.mode === 'rent' && booking.returnStatus === 'Out'
+            && booking.status === 'Confirmed') {
+            return updatedReturnRecord(booking);
+          }
+          if (body.action === 'damage' && booking.mode === 'rent' && booking.returnStatus === 'Out'
+            && booking.status === 'Confirmed') {
+            const returned = updatedReturnRecord(booking);
+            return {
+              booking: {
+                ...returned,
+                returnStatus: 'Damaged',
+                damagedAt: today,
+                damageNotes: String(body.notes || '').trim().slice(0, 1000),
+              },
+              costume: { ...dress, stock: Math.max(0, dress.stock - booking.quantity) },
+            };
+          }
+          if (body.action === 'cancel' && !['Cancelled', 'Rejected'].includes(booking.status)
+            && booking.returnStatus !== 'Returned' && booking.returnStatus !== 'Damaged') {
+            return cancelledRecord(booking, 'Admin');
+          }
+          if (['modify', 'extend'].includes(body.action) && booking.mode === 'rent'
+            && booking.status !== 'Cancelled' && booking.status !== 'Rejected'
+            && booking.returnStatus !== 'Returned' && booking.returnStatus !== 'Damaged') {
+            const startDate = body.action === 'extend' ? booking.startDate : String(body.startDate || booking.startDate);
+            const endDate = String(body.endDate || booking.endDate);
+            const quantity = body.quantity === undefined ? booking.quantity : Number(body.quantity);
+            if (!isDateInput(startDate) || !isDateInput(endDate) || startDate < today || endDate <= startDate
+              || (body.action === 'extend' && endDate <= booking.endDate)
+              || !Number.isInteger(quantity) || quantity < 1 || quantity > dress.stock) return null;
+            const otherBookings = bookingRecords.filter((record) => String(record.id) !== String(booking.id));
+            if (getAvailableQuantity(dress, otherBookings, 'rent', startDate, endDate, today) < quantity) return null;
+            const rentalDays = rentalDayCount(startDate, endDate);
+            const dailyRate = booking.dailyRate || dress.price;
+            const rentTotal = dailyRate * rentalDays * quantity;
+            const depositAmount = dailyRate * quantity;
+            return {
+              ...booking,
+              startDate,
+              endDate,
+              quantity,
+              rentalDays,
+              rentTotal,
+              depositAmount,
+              total: rentTotal + depositAmount,
+              updatedAt: today,
+            };
+          }
+          return null;
+        });
+        if (result.notFound) {
           respondJson(response, 404, { message: 'Booking not found.' });
           return;
         }
-        const body = await readJsonBody(request);
-        if (body.action === 'return' && booking.mode === 'rent' && booking.returnStatus !== 'Returned' && booking.status !== 'Cancelled') {
-          const saved = await store.saveBooking(updatedReturnRecord(booking));
-          respondJson(response, 200, { booking: saved });
+        if (!result.updated) {
+          respondJson(response, 409, { message: 'This booking cannot be changed in its current state or inventory is unavailable.' });
           return;
         }
-        if (body.action === 'cancel' && booking.status !== 'Cancelled' && booking.returnStatus !== 'Returned') {
-          const saved = await store.saveBooking(cancelledRecord(booking, 'Admin'));
-          respondJson(response, 200, { booking: saved });
-          return;
-        }
-        respondJson(response, 409, { message: 'This booking cannot be changed in its current state.' });
+        respondJson(response, 200, { booking: result.booking });
         return;
       }
 
       if (pathname === '/api/bookings' && request.method === 'POST') {
-        const result = await saveNewBooking(store, await readJsonBody(request), 'Online');
+        const session = await customerSessions.getSession(request);
+        const result = await saveNewBooking(store, await readJsonBody(request), 'Online', {
+          customerId: session?.customerId,
+        });
         respondJson(response, result.status, result);
         return;
       }

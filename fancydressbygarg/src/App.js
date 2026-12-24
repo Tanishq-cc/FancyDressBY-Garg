@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import './App.css';
+import { AdminBulkEnquiries, AdminRentalCalendar, RentalCalendar, SchoolGroupBookings, SizeProfiles } from './FeatureWorkflows';
 
 const sizeMeasurements = {
   XS: { age: '2–3 yrs', chest: 56, length: 55 },
@@ -151,7 +152,8 @@ const getRentalEndDate = (booking, today) => {
 
 const getAvailableQuantity = (dress, bookings, mode, startDate, endDate) => {
   const today = getTodayInput();
-  const dressBookings = bookings.filter((booking) => booking.dressId === dress.id && booking.status !== 'Cancelled');
+  const dressBookings = bookings.filter((booking) => String(booking.dressId) === String(dress.id)
+    && !['Cancelled', 'Rejected'].includes(booking.status));
   const purchased = dressBookings.filter((booking) => booking.mode === 'buy').reduce((total, booking) => total + booking.quantity, 0);
   const rentals = dressBookings.filter((booking) => booking.mode === 'rent');
   let reservedForRent = 0;
@@ -168,6 +170,14 @@ const getAvailableQuantity = (dress, bookings, mode, startDate, endDate) => {
     }, 0);
   }
   return Math.max(0, dress.stock - purchased - reservedForRent);
+};
+
+const getRecommendedSize = (dress, profile) => {
+  if (!dress || !profile || !Array.isArray(dress.sizeChart)) return '';
+  const chest = Number(profile.chest);
+  const rows = [...dress.sizeChart].filter((row) => Number.isFinite(Number(row.chest)))
+    .sort((first, second) => Number(first.chest) - Number(second.chest));
+  return rows.find((row) => Number(row.chest) >= chest)?.size || rows.at(-1)?.size || '';
 };
 
 const initialDresses = [
@@ -268,6 +278,8 @@ function Icon({ name, size = 20 }) {
     bag: <><path d="M5 8h14l1 13H4L5 8Z" /><path d="M9 8V6a3 3 0 0 1 6 0v2" /></>,
     heart: <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z" />,
     chart: <><path d="M4 19V5M4 19h17" /><path d="m7 15 4-4 3 2 6-7" /></>,
+    calendar: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /><path d="M8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01" /></>,
+    school: <><path d="m3 9 9-5 9 5-9 5-9-5Z" /><path d="M7 11v5c3 2 7 2 10 0v-5M21 9v6" /></>,
     edit: <><path d="m16 4 4 4L9 19l-5 1 1-5L16 4Z" /><path d="m14 6 4 4" /></>,
     trash: <><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6" /><path d="M10 11v5m4-5v5" /></>,
     plus: <><path d="M12 5v14M5 12h14" /></>,
@@ -299,11 +311,13 @@ function App() {
   });
   const [users, setUsers] = useState(loadRegisteredUsers);
   const [currentUser, setCurrentUser] = useState(loadCurrentUser);
+  const [sizeProfiles, setSizeProfiles] = useState([]);
+  const [bulkEnquiries, setBulkEnquiries] = useState([]);
   const [activeView, setActiveView] = useState(() => currentUser?.role === 'Admin' ? 'overview' : currentUser?.role === 'User' ? 'account' : 'collection');
   const [selectedDressId, setSelectedDressId] = useState(null);
   const [detailOrder, setDetailOrder] = useState(() => {
     const startDate = getTodayInput();
-    return { mode: 'rent', startDate, endDate: addDaysToInput(startDate, 1), quantity: 1, customerName: '', customerPhone: '', customerEmail: '', customerAddress: '' };
+    return { mode: 'rent', startDate, endDate: addDaysToInput(startDate, 1), quantity: 1, customerName: '', customerPhone: '', customerEmail: '', customerAddress: '', sizeProfileId: '' };
   });
   const [category, setCategory] = useState('All costumes');
   const [query, setQuery] = useState('');
@@ -364,7 +378,11 @@ function App() {
   }, [authOpen, authRole, currentUser]);
 
   useEffect(() => {
-    window.localStorage.setItem(BOOKINGS_STORAGE_KEY, JSON.stringify(bookings));
+    window.localStorage.setItem(BOOKINGS_STORAGE_KEY, JSON.stringify(bookings.map((booking) => {
+      const publicBooking = { ...booking };
+      delete publicBooking.sizeProfileSnapshot;
+      return publicBooking;
+    })));
   }, [bookings]);
 
   useEffect(() => {
@@ -401,6 +419,35 @@ function App() {
   useEffect(() => {
     window.localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(users));
   }, [users]);
+
+  useEffect(() => {
+    if (currentUser?.role !== 'User') {
+      setSizeProfiles([]);
+      return undefined;
+    }
+    let active = true;
+    requestApi('/api/customer/size-profiles')
+      .then(({ profiles }) => {
+        if (active && Array.isArray(profiles)) setSizeProfiles(profiles);
+      })
+      .catch((error) => {
+        if (active) showNotice(`Could not load your size profiles: ${error.message}`);
+      });
+    return () => { active = false; };
+  }, [currentUser?.role, currentUser?.email]);
+
+  useEffect(() => {
+    if (currentUser?.role !== 'Admin' || activeView !== 'bulk-enquiries') return undefined;
+    let active = true;
+    requestApi('/api/admin/bulk-enquiries')
+      .then(({ enquiries }) => {
+        if (active && Array.isArray(enquiries)) setBulkEnquiries(enquiries);
+      })
+      .catch((error) => {
+        if (active) showNotice(`Could not load group enquiries: ${error.message}`);
+      });
+    return () => { active = false; };
+  }, [currentUser?.role, activeView]);
 
   useEffect(() => {
     const syncBookings = (event) => {
@@ -671,6 +718,128 @@ function App() {
     }
   };
 
+  const saveSizeProfile = async (profile, profileId) => {
+    try {
+      const result = await requestApi(profileId
+        ? `/api/customer/size-profiles/${encodeURIComponent(profileId)}`
+        : '/api/customer/size-profiles', {
+        method: profileId ? 'PUT' : 'POST',
+        body: profile,
+      });
+      setSizeProfiles((items) => profileId
+        ? items.map((item) => item.id === profileId ? result.profile : item)
+        : [...items, result.profile]);
+      showNotice(profileId ? 'Size profile updated' : 'Size profile saved');
+      return true;
+    } catch (error) {
+      showNotice(error.message);
+      return false;
+    }
+  };
+
+  const deleteSizeProfile = async (profileId) => {
+    try {
+      await requestApi(`/api/customer/size-profiles/${encodeURIComponent(profileId)}`, { method: 'DELETE' });
+      setSizeProfiles((items) => items.filter((profile) => profile.id !== profileId));
+      setDetailOrder((order) => order.sizeProfileId === profileId ? { ...order, sizeProfileId: '' } : order);
+      showNotice('Size profile deleted');
+    } catch (error) {
+      showNotice(error.message);
+    }
+  };
+
+  const submitSchoolEnquiry = async (enquiry) => {
+    try {
+      const result = await requestApi('/api/bulk-enquiries', { method: 'POST', body: enquiry });
+      showNotice('Your group enquiry was submitted');
+      return result;
+    } catch (error) {
+      throw new Error(error.message);
+    }
+  };
+
+  const lookupSchoolEnquiry = async ({ id, email }) => requestApi(
+    `/api/bulk-enquiries/${encodeURIComponent(id)}?email=${encodeURIComponent(email.trim().toLowerCase())}`,
+  );
+
+  const saveBulkEnquiry = async (enquiryId, fields) => {
+    try {
+      const { enquiry } = await requestApi(`/api/admin/bulk-enquiries/${encodeURIComponent(enquiryId)}`, {
+        method: 'PATCH',
+        body: fields,
+      });
+      setBulkEnquiries((items) => items.map((item) => item.id === enquiryId ? enquiry : item));
+      showNotice('Enquiry and quotation saved');
+    } catch (error) {
+      showNotice(error.message);
+    }
+  };
+
+  const sendBulkQuotation = async (enquiryId) => {
+    try {
+      const { enquiry } = await requestApi(`/api/admin/bulk-enquiries/${encodeURIComponent(enquiryId)}/send-quotation`, {
+        method: 'POST',
+        body: {},
+      });
+      setBulkEnquiries((items) => items.map((item) => item.id === enquiryId ? enquiry : item));
+      showNotice('Quotation emailed to the organisation contact');
+    } catch (error) {
+      showNotice(error.message);
+    }
+  };
+
+  const convertBulkEnquiry = async (enquiryId) => {
+    try {
+      const result = await requestApi(`/api/admin/bulk-enquiries/${encodeURIComponent(enquiryId)}/convert`, {
+        method: 'POST',
+        body: {},
+      });
+      setBookings((items) => [...result.bookings, ...items.filter((item) =>
+        !result.bookings.some((booking) => String(booking.id) === String(item.id)))]);
+      setBulkEnquiries((items) => items.map((item) => item.id === enquiryId ? { ...item, status: 'Processing' } : item));
+      try {
+        applyDashboard(await loadAdminDashboard());
+        const { enquiries } = await requestApi('/api/admin/bulk-enquiries');
+        setBulkEnquiries(enquiries);
+      } catch (refreshError) {
+        showNotice(`Group bookings created, but the dashboard did not refresh: ${refreshError.message}`);
+        return;
+      }
+      showNotice('Group enquiry converted to bookings');
+    } catch (error) {
+      showNotice(error.message);
+    }
+  };
+
+  const handleRentalAction = async (bookingId, action, fields = {}) => {
+    try {
+      const result = await requestApi(`/api/admin/bookings/${encodeURIComponent(bookingId)}`, {
+        method: 'PATCH',
+        body: { action, ...fields },
+      });
+      setBookings((items) => items.map((item) => String(item.id) === String(bookingId) ? result.booking : item));
+      if (action === 'damage') {
+        try {
+          applyDashboard(await loadAdminDashboard());
+        } catch (refreshError) {
+          showNotice(`Damage recorded, but inventory did not refresh: ${refreshError.message}`);
+          return;
+        }
+      }
+      showNotice({
+        approve: 'Rental approved and inventory reserved',
+        reject: 'Rental request rejected',
+        return: 'Costume return recorded',
+        damage: 'Damaged costume recorded and removed from available stock',
+        extend: 'Rental extension saved',
+        modify: 'Rental booking updated',
+        cancel: 'Rental booking cancelled',
+      }[action] || 'Rental booking updated');
+    } catch (error) {
+      showNotice(error.message);
+    }
+  };
+
   const requestEmailOtp = async () => {
     const email = signupEmail.trim().toLowerCase();
     if (!email) {
@@ -726,7 +895,7 @@ function App() {
   const openDressDetails = (dress, mode = purchaseModes[dress.id] || 'rent') => {
     setSelectedDressId(dress.id);
     const startDate = getTodayInput();
-    setDetailOrder({ mode: mode === 'buy' && dress.isSellable === false ? 'rent' : mode, startDate, endDate: addDaysToInput(startDate, 1), quantity: 1, customerName: currentUser?.role === 'User' ? currentUser.name : '', customerPhone: currentUser?.role === 'User' ? currentUser.phone || '' : '', customerEmail: currentUser?.role === 'User' ? currentUser.email : '', customerAddress: currentUser?.role === 'User' ? currentUser.address || '' : '' });
+    setDetailOrder({ mode: mode === 'buy' && dress.isSellable === false ? 'rent' : mode, startDate, endDate: addDaysToInput(startDate, 1), quantity: 1, customerName: currentUser?.role === 'User' ? currentUser.name : '', customerPhone: currentUser?.role === 'User' ? currentUser.phone || '' : '', customerEmail: currentUser?.role === 'User' ? currentUser.email : '', customerAddress: currentUser?.role === 'User' ? currentUser.address || '' : '', sizeProfileId: '' });
     setActiveView('dress-detail');
   };
 
@@ -913,7 +1082,7 @@ function App() {
     : 0;
 
   const canCancelBooking = (booking) => {
-    if (!currentUser || booking.status === 'Cancelled' || booking.returnStatus === 'Returned') return false;
+    if (!currentUser || ['Cancelled', 'Rejected'].includes(booking.status) || ['Returned', 'Damaged'].includes(booking.returnStatus)) return false;
     if (booking.mode === 'rent' && booking.startDate <= getTodayInput()) return false;
     if (currentUser.role === 'Admin') return true;
     return currentUser.role === 'User'
@@ -980,6 +1149,7 @@ function App() {
       customerPhone,
       customerEmail,
       customerAddress,
+      ...(currentUser?.role === 'User' && detailOrder.sizeProfileId ? { sizeProfileId: detailOrder.sizeProfileId } : {}),
     };
     try {
       const result = await requestApi(currentUser?.role === 'Admin' ? '/api/admin/bookings' : '/api/bookings', {
@@ -999,7 +1169,7 @@ function App() {
       if (currentUser?.role === 'User') {
         setCurrentUser((user) => ({ ...user, name: customerName, email: customerEmail, phone: customerPhone, address: customerAddress }));
       }
-      showNotice(`${detailOrder.mode === 'rent' ? 'Rental' : 'Purchase'} saved · ₹${formatPrice(result.booking.total)}`);
+      showNotice(`${result.booking.status === 'Pending' ? 'Rental request sent' : detailOrder.mode === 'rent' ? 'Rental confirmed' : 'Purchase saved'} · ₹${formatPrice(result.booking.total)}`);
     } catch (error) {
       showNotice(error.message);
     }
@@ -1030,7 +1200,7 @@ function App() {
   };
 
   const navItem = (view, icon, label) => (
-    <button className={`nav-item ${activeView === view || (view === 'collection' && activeView === 'dress-detail') ? 'active' : ''}`} onClick={() => view === 'offline' ? openOfflineDashboard() : setActiveView(view)} key={view}>
+    <button className={`nav-item ${activeView === view || (view === 'collection' && activeView === 'dress-detail') ? 'active' : ''}`} aria-label={label} title={label} onClick={() => view === 'offline' ? openOfflineDashboard() : setActiveView(view)} key={view}>
       <Icon name={icon} size={19} /><span>{label}</span>
       {view === 'saved' && saved.length > 0 && <span className="nav-count">{saved.length}</span>}
     </button>
@@ -1143,12 +1313,13 @@ function App() {
           {userBookings.length === 0
             ? <p className="booking-empty">Your confirmed costume rentals and purchases will show here.</p>
             : userBookings.map((booking) => <div className="customer-booking-row" key={booking.id}>
-              <div className="customer-booking-name"><b>{booking.dressName}</b><span>{booking.mode === 'rent' ? 'Rental' : 'Purchase'} · Qty {booking.quantity}</span>{booking.mode === 'rent' && <span>{booking.depositRefunded ? `Security deposit refunded · ₹${formatPrice(booking.depositAmount || 0)}` : `Refundable security deposit · ₹${formatPrice(booking.depositAmount || 0)}`}</span>}{booking.status === 'Cancelled' && <span className="booking-cancelled-label">Cancelled · {formatDate(booking.cancelledAt)}</span>}</div>
+              <div className="customer-booking-name"><b>{booking.dressName}</b><span>{booking.mode === 'rent' ? 'Rental' : 'Purchase'} · Qty {booking.quantity}</span>{booking.mode === 'rent' && <span>{booking.depositRefunded ? `Security deposit refunded · ₹${formatPrice(booking.depositAmount || 0)}` : `Refundable security deposit · ₹${formatPrice(booking.depositAmount || 0)}`}</span>}{booking.status === 'Pending' && <span className="booking-pending-label">Awaiting admin approval · inventory reserved</span>}{booking.status === 'Rejected' && <span className="booking-cancelled-label">Request rejected</span>}{booking.status === 'Cancelled' && <span className="booking-cancelled-label">Cancelled · {formatDate(booking.cancelledAt)}</span>}{booking.mode === 'rent' && booking.status === 'Confirmed' && booking.returnStatus === 'Out' && booking.endDate < getTodayInput() && <span className="booking-overdue-label">Overdue · return due {formatDate(booking.endDate)}</span>}</div>
               <span className="customer-booking-dates">{booking.mode === 'rent' ? `${formatDate(booking.startDate)} – ${formatDate(booking.endDate)}` : `Purchased ${formatDate(booking.createdAt)}`}</span>
               <div className="customer-booking-total"><b>₹{formatPrice(booking.total)}</b>{booking.lateRentCharge > 0 && <span>Late rent +₹{formatPrice(booking.lateRentCharge)}</span>}</div>
               {canCancelBooking(booking) && <button className="cancel-booking-button" onClick={() => cancelBooking(booking.id)}>Cancel booking</button>}
             </div>)}
         </section>
+        <SizeProfiles profiles={sizeProfiles} onSave={saveSizeProfile} onDelete={deleteSizeProfile} />
         {savedDresses.length > 0 && <section className="user-saved-section"><div className="section-heading"><div><p className="eyebrow">KEPT CLOSE</p><h2>Your saved looks</h2></div><button className="text-button" onClick={() => setActiveView('saved')}>See all <Icon name="arrow" size={14} /></button></div><div className="dress-grid">{savedDresses.slice(0, 3).map(renderDressCard)}</div></section>}
       </div>
     );
@@ -1200,6 +1371,8 @@ function App() {
 
   const renderDressDetails = () => {
     if (!selectedDress) return renderCollection();
+    const selectedProfile = sizeProfiles.find((profile) => profile.id === detailOrder.sizeProfileId);
+    const recommendedSize = getRecommendedSize(selectedDress, selectedProfile);
 
     return (
       <section className="detail-page">
@@ -1244,6 +1417,22 @@ function App() {
               <label className="form-label">Rental start date<input type="date" min={getTodayInput()} value={detailOrder.startDate} onChange={(event) => updateDetailOrder({ startDate: event.target.value })} /></label>
               <label className="form-label">Return date<input type="date" min={addDaysToInput(detailOrder.startDate, 1)} value={detailOrder.endDate} onChange={(event) => updateDetailOrder({ endDate: event.target.value })} /></label>
             </div>}
+            {detailOrder.mode === 'rent' && currentUser?.role !== 'Admin' && <RentalCalendar
+              dress={selectedDress}
+              bookings={bookings}
+              startDate={detailOrder.startDate}
+              endDate={detailOrder.endDate}
+              quantity={detailOrder.quantity}
+              onSelectDate={(key, value) => updateDetailOrder({ [key === 'start' ? 'startDate' : 'endDate']: value })}
+            />}
+            {currentUser?.role === 'User' && <section className="booking-size-profile">
+              <label className="form-label">Saved fitting profile<select value={detailOrder.sizeProfileId || ''} onChange={(event) => updateDetailOrder({ sizeProfileId: event.target.value })}>
+                <option value="">Choose later / no saved profile</option>
+                {sizeProfiles.map((profile) => <option value={profile.id} key={profile.id}>{profile.name} · chest {profile.chest} cm</option>)}
+              </select></label>
+              {sizeProfiles.length === 0 && <button type="button" className="text-button" onClick={() => setActiveView('account')}>Create a size profile in My Account <Icon name="arrow" size={14} /></button>}
+              {selectedProfile && <p className="size-recommendation"><b>Recommended size: {recommendedSize || 'Ask our team'}</b><span>Based on {selectedProfile.name}’s {selectedProfile.chest} cm chest measurement.</span></p>}
+            </section>}
             <section className="admin-customer-fields checkout-customer-fields" aria-label="Customer details">
               <p className="eyebrow">CUSTOMER DETAILS</p>
               <label className="form-label">Customer name<input autoComplete="name" required value={detailOrder.customerName} onChange={(event) => updateDetailOrder({ customerName: event.target.value })} /></label>
@@ -1264,8 +1453,8 @@ function App() {
               <div className="bill-line total-line"><b>Total to pay</b><strong>₹{formatPrice(detailTotal)}</strong></div>
               <small>{detailOrder.mode === 'rent' ? 'Rent covers booked days and is non-refundable. The security deposit is refunded after the costume is returned.' : 'Delivery and applicable taxes are not included.'}</small>
             </section>
-            <button className="primary-button detail-confirm" disabled={availableQuantity < 1 || (detailOrder.mode === 'buy' && selectedDress.isSellable === false)} onClick={confirmDetailBooking}>{detailOrder.mode === 'rent' ? 'Confirm rental' : 'Confirm purchase'} · ₹{formatPrice(detailTotal)}</button>
-            <p className="detail-estimate-note">Booking confirmation and checkout will be connected to your store backend.</p>
+            <button className="primary-button detail-confirm" disabled={availableQuantity < 1 || (detailOrder.mode === 'buy' && selectedDress.isSellable === false)} onClick={confirmDetailBooking}>{detailOrder.mode === 'rent' ? currentUser?.role === 'Admin' ? 'Confirm rental' : 'Request rental' : 'Confirm purchase'} · ₹{formatPrice(detailTotal)}</button>
+            <p className="detail-estimate-note">{detailOrder.mode === 'rent' ? currentUser?.role === 'Admin' ? 'This in-store rental is confirmed immediately and added to inventory.' : 'Your request reserves the selected inventory while the store reviews it. The admin will confirm or reject it.' : 'The purchase will be recorded immediately in your booking history.'}</p>
           </aside>
         </div>
       </section>
@@ -1340,7 +1529,7 @@ function App() {
         <div className="stat-card"><span className="stat-label">Total costumes</span><strong>{dresses.length}</strong><span className="stat-note"><i className="stat-dot peach"></i>Across {new Set(dresses.map((item) => item.category)).size} categories</span><div className="stat-icon peach-bg"><Icon name="grid" size={20} /></div></div>
         <div className="stat-card"><span className="stat-label">Registered families</span><strong>{users.length}</strong><span className="stat-note"><i className="stat-dot green"></i>Customer register</span><div className="stat-icon green-bg"><Icon name="users" size={20} /></div></div>
         <div className="stat-card"><span className="stat-label">Costumes to watch</span><strong>{dresses.filter((item) => item.stock < 5).length}</strong><span className="stat-note">Running low on availability</span><div className="stat-icon violet-bg"><Icon name="bag" size={20} /></div></div>
-        <div className="stat-card"><span className="stat-label">Confirmed bookings</span><strong>{bookings.filter((booking) => booking.status !== 'Cancelled').length}</strong><span className="stat-note">Rental and purchase orders</span><div className="stat-icon violet-bg"><Icon name="bag" size={20} /></div></div>
+        <div className="stat-card"><span className="stat-label">Confirmed bookings</span><strong>{bookings.filter((booking) => booking.status === 'Confirmed').length}</strong><span className="stat-note">{bookings.filter((booking) => booking.status === 'Pending').length} rental requests pending</span><div className="stat-icon violet-bg"><Icon name="bag" size={20} /></div></div>
       </div>
       <div className="admin-columns">
         <section className="panel-card inventory-panel"><div className="panel-heading"><div><p className="eyebrow">KEEP IT FRESH</p><h2>Costume collection</h2></div><button className="text-button" onClick={() => setActiveView('dresses')}>View all <Icon name="arrow" size={15} /></button></div>
@@ -1351,7 +1540,7 @@ function App() {
         </section>
       </div>
       <section className="admin-bookings-panel panel-card">
-        <div className="panel-heading"><div><p className="eyebrow">STORE ACTIVITY</p><h2>Recent bookings</h2></div><span className="collection-count">{bookings.filter((booking) => booking.status !== 'Cancelled').length} confirmed</span></div>
+        <div className="panel-heading"><div><p className="eyebrow">STORE ACTIVITY</p><h2>Recent bookings</h2></div><span className="collection-count">{bookings.filter((booking) => !['Cancelled', 'Rejected'].includes(booking.status)).length} active orders</span></div>
         {bookings.length === 0
           ? <p className="booking-empty">Confirmed rental dates and purchase bills will appear here.</p>
           : <><div className="booking-table-head"><span>Customer</span><span>Costume</span><span>Type & dates</span><span>Qty</span><span>Bill & security deposit</span><span>Return</span></div>
@@ -1361,13 +1550,19 @@ function App() {
               <span>{booking.quantity}</span>
               <div className="booking-total-cell"><strong>₹{formatPrice(booking.total)}</strong>{booking.mode === 'rent' && <small>Security deposit ₹{formatPrice(booking.depositAmount || 0)} · {booking.depositRefunded ? 'refunded' : 'refundable'}</small>}{booking.lateRentCharge > 0 && <small>Late rent +₹{formatPrice(booking.lateRentCharge)}</small>}</div>
               <div className="booking-actions">
-                {booking.status === 'Cancelled'
-                  ? <div className="booking-return-status cancelled"><span>Cancelled {formatDate(booking.cancelledAt)}</span>{booking.depositRefunded && <small>Security deposit refund recorded</small>}</div>
-                  : booking.mode === 'rent'
-                    ? booking.returnStatus === 'Returned'
-                      ? <div className="booking-return-status"><span>Returned {formatDate(booking.returnedAt)}</span>{booking.depositRefunded && <small>Security deposit refund recorded</small>}</div>
-                      : <button className="return-booking-button" onClick={() => markRentalReturned(booking.id)}>Mark returned & refund deposit</button>
-                    : <span>—</span>}
+                {booking.status === 'Cancelled' || booking.status === 'Rejected'
+                  ? <div className="booking-return-status cancelled"><span>{booking.status === 'Rejected' ? 'Rejected' : `Cancelled ${formatDate(booking.cancelledAt)}`}</span>{booking.depositRefunded && <small>Security deposit refund recorded</small>}</div>
+                  : booking.status === 'Pending'
+                    ? <div className="booking-return-status"><span>Awaiting approval</span><button className="return-booking-button" onClick={() => handleRentalAction(booking.id, 'approve')}>Approve rental</button><button className="cancel-booking-button" onClick={() => handleRentalAction(booking.id, 'reject')}>Reject request</button></div>
+                    : booking.mode === 'rent'
+                      ? booking.returnStatus === 'Returned'
+                        ? <div className="booking-return-status"><span>Returned {formatDate(booking.returnedAt)}</span>{booking.depositRefunded && <small>Security deposit refund recorded</small>}</div>
+                        : booking.returnStatus === 'Damaged'
+                          ? <div className="booking-return-status cancelled"><span>Damaged · {formatDate(booking.damagedAt)}</span></div>
+                          : booking.returnStatus === 'Out'
+                            ? <button className="return-booking-button" onClick={() => markRentalReturned(booking.id)}>Mark returned & refund deposit</button>
+                            : <span>{booking.status}</span>
+                      : <span>—</span>}
                 {canCancelBooking(booking) && <button className="cancel-booking-button" onClick={() => cancelBooking(booking.id)}>Cancel booking</button>}
               </div>
             </div>)}</>}
@@ -1402,11 +1597,14 @@ function App() {
     if (authOpen) return renderAuthPage();
     if (activeView === 'dress-detail') return renderDressDetails();
     if (currentUser?.role === 'User' && activeView === 'account') return renderUserDashboard();
+    if (activeView === 'school') return <SchoolGroupBookings onSubmit={submitSchoolEnquiry} onLookup={lookupSchoolEnquiry} />;
     if (currentUser?.role === 'Admin') {
       if (activeView === 'overview') return renderAdminOverview();
       if (activeView === 'dresses') return renderAdminDresses();
       if (activeView === 'users') return renderAdminUsers();
       if (activeView === 'offline') return renderOfflineDashboard();
+      if (activeView === 'rentals') return <AdminRentalCalendar bookings={bookings} onAction={handleRentalAction} />;
+      if (activeView === 'bulk-enquiries') return <AdminBulkEnquiries enquiries={bulkEnquiries} dresses={dresses} bookings={bookings} onSave={saveBulkEnquiry} onSend={sendBulkQuotation} onConvert={convertBulkEnquiry} />;
     }
     return renderCollection();
   };
@@ -1425,15 +1623,19 @@ function App() {
               ? 'Offline booking'
             : activeView === 'users'
               ? 'Families & users'
+                : activeView === 'rentals'
+                  ? 'Rental calendar'
+                  : activeView === 'bulk-enquiries' || activeView === 'school'
+                    ? 'School & group bookings'
               : 'Manage costumes';
 
   return (
     <div className="app-shell" data-theme={theme}>
       {!authOpen && <aside className="sidebar">
         <a className="brand" href="#home" onClick={(event) => { event.preventDefault(); setActiveView('collection'); }}><img className="brand-emblem" src={`${process.env.PUBLIC_URL}/house-of-garg-emblem.png`} alt="House of Garg emblem" /><img className="brand-wordmark" src={`${process.env.PUBLIC_URL}/house-of-garg-wordmark.png`} alt="House of Garg — Fancy Dress & Costumes" /></a>
-        {!currentUser && <><div className="sidebar-label">DISCOVER</div><nav className="main-nav">{navItem('collection', 'home', 'Collection')}{navItem('saved', 'heart', 'Saved looks')}</nav></>}
-        {currentUser?.role === 'User' && <><div className="sidebar-label">MY ACCOUNT</div><nav className="main-nav">{navItem('account', 'users', 'Dashboard')}{navItem('collection', 'home', 'Collection')}{navItem('saved', 'heart', 'Saved looks')}</nav></>}
-        {currentUser?.role === 'Admin' && <><div className="sidebar-label">ADMIN STUDIO</div><nav className="main-nav">{navItem('overview', 'chart', 'Admin dashboard')}{navItem('offline', 'bag', 'Offline bookings')}{navItem('dresses', 'grid', 'Manage costumes')}{navItem('users', 'users', 'Families & users')}{navItem('collection', 'home', 'Storefront')}</nav></>}
+        {!currentUser && <><div className="sidebar-label">DISCOVER</div><nav className="main-nav">{navItem('collection', 'home', 'Collection')}{navItem('saved', 'heart', 'Saved looks')}{navItem('school', 'school', 'School & groups')}</nav></>}
+        {currentUser?.role === 'User' && <><div className="sidebar-label">MY ACCOUNT</div><nav className="main-nav">{navItem('account', 'users', 'Dashboard')}{navItem('collection', 'home', 'Collection')}{navItem('saved', 'heart', 'Saved looks')}{navItem('school', 'school', 'School & groups')}</nav></>}
+        {currentUser?.role === 'Admin' && <><div className="sidebar-label">ADMIN STUDIO</div><nav className="main-nav">{navItem('overview', 'chart', 'Admin dashboard')}{navItem('rentals', 'calendar', 'Rental calendar')}{navItem('bulk-enquiries', 'school', 'School & groups')}{navItem('offline', 'bag', 'Offline bookings')}{navItem('dresses', 'grid', 'Manage costumes')}{navItem('users', 'users', 'Families & users')}{navItem('collection', 'home', 'Storefront')}</nav></>}
         <div className="sidebar-bottom">
           <div className="sidebar-promo"><div className="promo-sparkle">✷</div><b>A little imagination<br />goes a long way.</b><span>Make their next day magical.</span><button onClick={() => { setActiveView('collection'); document.getElementById('collection-grid')?.scrollIntoView({ behavior: 'smooth' }); }}>Explore looks <Icon name="arrow" size={14} /></button></div>
           <div className="account-entry" role={!currentUser ? 'button' : undefined} tabIndex={!currentUser ? 0 : undefined} onClick={!currentUser ? () => openAuth('User') : undefined} onKeyDown={!currentUser ? (event) => {

@@ -885,3 +885,199 @@ body { background: #090909; color: #eee5d2; color-scheme: dark; }
   .eyebrow { font-size: 9px; }
   .filter-chip, .text-button { font-size: 10px; }
 }
+
+.rental-calendar, .size-profiles-panel, .school-enquiry-form, .enquiry-lookup-card, .bulk-enquiry-list, .bulk-enquiry-details, .rental-schedule-panel { border: 1px solid #393124; border-radius: 10px; background: #17140f; }
+.customer-rental-calendar { margin: 15px 0; padding: 14px; }
+.rental-calendar-heading, .rental-schedule-toolbar, .calendar-month-controls, .bulk-requirements-heading, .size-profile-card-heading, .bulk-enquiry-list-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.rental-calendar-heading h3, .size-profile-form h3, .bulk-requirements-heading h3 { margin: 0; color: #eee1c5; font-family: 'Playfair Display', serif; font-size: 17px; font-weight: 500; }
+.rental-calendar-heading .eyebrow { margin-bottom: 5px; }
+.calendar-month-controls { justify-content: flex-end; color: #e5dac4; font-size: 10px; }
+.calendar-month-controls button { min-width: 29px; height: 29px; border: 1px solid #51452f; border-radius: 6px; background: #211b10; color: #e2ca8a; cursor: pointer; }
+.calendar-legend { display: flex; flex-wrap: wrap; gap: 14px; margin: 14px 0 9px; color: #b4a991; font-size: 9px; }
+.calendar-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.calendar-legend i { width: 7px; height: 7px; border-radius: 50%; }
+.available-dot { background: #91b577; }.booked-dot { background: #a55f57; }.selected-dot { background: #c2a15a; }
+.availability-calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+.calendar-weekday { padding: 4px 0; color: #968b74; font-size: 8px; text-align: center; }
+.calendar-empty-day { min-height: 39px; }
+.calendar-day { display: grid; place-content: center; gap: 2px; min-height: 42px; padding: 4px; border: 1px solid #39402f; border-radius: 6px; background: #1b2217; color: #d7e2c9; cursor: pointer; }
+.calendar-day small { color: #a6bd8b; font-size: 8px; }
+.calendar-day.is-booked { border-color: #4a302b; background: #211816; color: #987b73; cursor: not-allowed; }
+.calendar-day.is-booked small { color: #b17a6d; }
+.calendar-day.is-selected { border-color: #c2a15a; background: #352b16; color: #f0dda0; }
+.calendar-day.is-selected small { color: #e2ca8a; }
+.calendar-selection-note { margin: 10px 0 0; color: #aaa08d; font-size: 9px; line-height: 1.5; }
+.booking-size-profile { display: grid; gap: 4px; margin: 13px 0; padding: 12px; border: 1px solid #393124; border-radius: 7px; background: #14120e; }
+.booking-size-profile .form-label { margin: 0; }
+.size-recommendation { display: grid; gap: 4px; margin: 7px 0 0; color: #e2ca8a; font-size: 10px; }
+.size-recommendation span { color: #b4a991; font-size: 9px; }
+.booking-pending-label { color: #e2ca8a !important; }
+.booking-overdue-label { color: #e19a83 !important; }
+.size-profiles-panel { margin: 18px 0 30px; padding: 19px; }
+.size-profiles-panel .panel-heading { margin-bottom: 9px; }
+.size-profile-intro { max-width: 720px; margin: 0 0 17px; color: #aaa08d; font-size: 10px; line-height: 1.6; }
+.size-profile-grid { display: grid; grid-template-columns: minmax(240px, .75fr) minmax(0, 1.25fr); gap: 18px; align-items: start; }
+.size-profile-form { padding: 15px; border: 1px solid #393124; border-radius: 8px; background: #14120e; }
+.size-profile-form h3 { margin-bottom: 13px; font-size: 16px; }
+.measurement-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; }
+.measurement-fields .form-label:last-child { grid-column: 1 / -1; }
+.size-profile-form-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.size-profile-form-actions .primary-button, .size-profile-form-actions .secondary-button { min-height: 36px; }
+.size-profile-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.profile-empty { grid-column: 1 / -1; padding: 26px; border: 1px dashed #51452f; border-radius: 8px; color: #aaa08d; font-size: 10px; text-align: center; }
+.size-profile-card { min-width: 0; padding: 13px; border: 1px solid #393124; border-radius: 8px; background: #1b1812; }
+.size-profile-card-heading > div { display: flex; min-width: 0; align-items: center; gap: 8px; }
+.size-profile-card-heading > div > div { display: grid; min-width: 0; gap: 4px; }
+.size-profile-card-heading b { overflow: hidden; color: #e5dac4; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.size-profile-card-heading small, .size-profile-card > p { color: #aaa08d; font-size: 9px; }
+.profile-size-badge { flex: 0 0 auto; padding: 5px 7px; border-radius: 12px; background: #302719; color: #e2ca8a; font-size: 8px; }
+.size-profile-measurements { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 12px; color: #aaa08d; font-size: 9px; }
+.size-profile-measurements b { color: #e5dac4; font-weight: 500; }
+.size-profile-card > p { margin: 10px 0; line-height: 1.5; }
+.size-profile-card-actions { display: flex; gap: 14px; margin-top: 8px; }
+.admin-content.rental-schedule-page { padding-top: 34px; }
+.rental-schedule-panel { padding: 17px; }
+.rental-schedule-toolbar { flex-wrap: wrap; margin-bottom: 14px; }
+.rental-schedule-toolbar .calendar-month-controls { justify-content: flex-start; }
+.rental-schedule-toolbar .calendar-month-controls button:nth-child(2) { padding: 0 9px; font-size: 9px; }
+.rental-schedule-filters { display: flex; flex-wrap: wrap; gap: 8px; }
+.rental-schedule-filters select, .rental-schedule-filters input { min-height: 34px; padding: 0 9px; border: 1px solid #51452f; border-radius: 6px; background: #14120e; color: #e5dac4; font-size: 9px; }
+.admin-rental-list { display: grid; gap: 10px; }
+.admin-rental-card { padding: 14px; border: 1px solid #393124; border-radius: 8px; background: #14120e; }
+.rental-card-topline { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.rental-card-topline > small { color: #a99d87; font-size: 9px; }
+.rental-status { padding: 6px 9px; background: #302719; color: #e2ca8a; }
+.rental-status.status-pending { background: #352b16; color: #e2ca8a; }
+.rental-status.status-rejected, .rental-status.status-overdue { background: #391e19; color: #e19a83; }
+.rental-status.status-confirmed { background: #1f3020; color: #c4d2ae; }
+.rental-card-details { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 13px 0; }
+.rental-card-details > div { display: grid; gap: 5px; min-width: 0; }
+.rental-card-details b { overflow-wrap: anywhere; color: #e5dac4; font-size: 10px; font-weight: 600; }
+.rental-card-details span, .rental-fitting-note { color: #aaa08d; font-size: 9px; line-height: 1.5; }
+.rental-fitting-note { margin: 8px 0; }
+.rental-admin-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.compact-button { min-height: 32px; padding: 0 10px; font-size: 9px; }
+.rental-admin-actions .danger-button { min-height: 32px; }
+.rental-admin-actions .cancel-booking-button { min-height: 30px; }
+.rental-edit-forms { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 13px; padding-top: 13px; border-top: 1px solid #393124; }
+.rental-edit-forms form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.rental-edit-forms form > b { width: 100%; color: #e5dac4; font-size: 10px; }
+.rental-edit-forms label { display: grid; gap: 5px; color: #aaa08d; font-size: 8px; }
+.rental-edit-forms input { width: 128px; min-height: 31px; padding: 0 7px; border: 1px solid #51452f; border-radius: 5px; background: #1b1812; color: #e5dac4; font-size: 9px; }
+.school-booking-layout { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(260px, .55fr); gap: 17px; align-items: start; }
+.school-enquiry-form, .enquiry-lookup-card { padding: 19px; }
+.school-enquiry-form .panel-heading { margin-bottom: 15px; }
+.school-enquiry-form .panel-heading h2, .enquiry-lookup-card h2 { margin: 0; color: #eee1c5; font-family: 'Playfair Display', serif; font-size: 22px; font-weight: 500; }
+.bulk-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
+.bulk-requirements-heading { margin: 8px 0 10px; }
+.bulk-requirements-heading > div { display: grid; gap: 4px; }
+.bulk-requirements-heading span { color: #aaa08d; font-size: 9px; }
+.bulk-requirements-heading .secondary-button { min-height: 33px; padding: 0 10px; font-size: 9px; }
+.bulk-requirement-row { display: grid; grid-template-columns: 1.3fr .55fr .85fr 1fr .65fr auto; align-items: end; gap: 8px; margin-bottom: 9px; padding: 10px; border: 1px solid #393124; border-radius: 7px; background: #14120e; }
+.bulk-requirement-row .form-label { margin: 0; }
+.bulk-requirement-row .form-label input, .bulk-requirement-row .form-label select { min-width: 0; }
+.remove-requirement { margin-bottom: 10px; }
+.enquiry-success { display: grid; gap: 5px; margin-bottom: 15px; padding: 13px; border: 1px solid #43583d; border-radius: 7px; background: #1b2718; color: #d5e0c8; font-size: 10px; }
+.enquiry-success strong { overflow-wrap: anywhere; color: #f0dda0; }
+.enquiry-lookup-card > p:not(.eyebrow) { color: #aaa08d; font-size: 10px; line-height: 1.6; }
+.enquiry-lookup-card form { display: grid; gap: 2px; }
+.enquiry-lookup-card form .secondary-button { justify-self: start; margin-top: 5px; }
+.enquiry-status-result { margin-top: 14px; padding: 10px; border-radius: 6px; background: #1f3020; color: #c4d2ae; font-size: 10px; }
+.enquiry-status-result.has-error { background: #391e19; color: #e19a83; }
+.enquiry-status-key { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 15px; }
+.enquiry-status-key span { padding: 5px 7px; border: 1px solid #393124; border-radius: 12px; color: #aaa08d; font-size: 8px; }
+.bulk-admin-layout { display: grid; grid-template-columns: minmax(220px, .42fr) minmax(0, 1fr); align-items: start; gap: 16px; }
+.bulk-enquiry-list, .bulk-enquiry-details { min-width: 0; padding: 15px; }
+.bulk-enquiry-list .form-label { margin-bottom: 12px; }
+.bulk-enquiry-list-item { display: grid; width: 100%; gap: 7px; margin-top: 7px; padding: 11px; border: 1px solid #393124; border-radius: 7px; background: #14120e; color: #b4a991; cursor: pointer; text-align: left; }
+.bulk-enquiry-list-item.selected { border-color: #9c7e42; background: #211b10; }
+.bulk-enquiry-list-top b { overflow: hidden; color: #e5dac4; font-size: 10px; text-overflow: ellipsis; }
+.bulk-enquiry-list-item > span:not(.bulk-enquiry-list-top) { font-size: 9px; }
+.bulk-enquiry-list-item > small { color: #a99d87; font-size: 8px; }
+.bulk-enquiry-details .panel-heading { align-items: center; margin-bottom: 14px; }
+.bulk-enquiry-details .panel-heading h2 { margin: 0; color: #eee1c5; font-family: 'Playfair Display', serif; font-size: 23px; font-weight: 500; }
+.bulk-enquiry-details .panel-heading .eyebrow { overflow-wrap: anywhere; max-width: 460px; font-size: 8px; }
+.print-quote-button { min-height: 34px; padding: 0 10px; font-size: 9px; }
+.bulk-contact-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 12px; border-radius: 7px; background: #14120e; }
+.bulk-contact-grid span { display: grid; gap: 4px; overflow-wrap: anywhere; color: #b4a991; font-size: 9px; }
+.bulk-contact-grid b { color: #e5dac4; font-size: 9px; }
+.bulk-instructions { padding: 10px; border-left: 2px solid #9c7e42; color: #b4a991; font-size: 9px; line-height: 1.5; }
+.bulk-admin-lines { margin-top: 15px; overflow-x: auto; }
+.bulk-admin-line-heading, .bulk-admin-line { display: grid; grid-template-columns: minmax(145px, 1.3fr) 65px 84px 104px minmax(90px, .75fr); align-items: center; gap: 8px; min-width: 570px; padding: 9px 5px; }
+.bulk-admin-line-heading { border-radius: 5px; background: #211b10; color: #b19d6b; font-size: 8px; }
+.bulk-admin-line { border-bottom: 1px solid #393124; }
+.bulk-admin-line > div { display: grid; gap: 4px; }
+.bulk-admin-line input, .bulk-admin-line select { width: 100%; min-width: 0; height: 32px; padding: 0 7px; border: 1px solid #51452f; border-radius: 5px; background: #14120e; color: #e5dac4; font-size: 9px; }
+.bulk-admin-line small, .stock-check { color: #a99d87; font-size: 8px; }
+.stock-check { line-height: 1.35; }
+.quote-controls { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+.quotation-totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 15px; margin-top: 12px; padding: 12px; border: 1px solid #393124; border-radius: 7px; background: #14120e; color: #b4a991; font-size: 9px; }
+.quotation-totals span { display: flex; justify-content: space-between; gap: 8px; }
+.quotation-totals b { color: #e5dac4; font-weight: 500; }
+.quotation-totals strong { color: #e2ca8a; }
+.bulk-admin-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.bulk-admin-actions .primary-button, .bulk-admin-actions .secondary-button { min-height: 36px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+
+.app-shell[data-theme='light'] .rental-calendar, .app-shell[data-theme='light'] .size-profiles-panel, .app-shell[data-theme='light'] .school-enquiry-form, .app-shell[data-theme='light'] .enquiry-lookup-card, .app-shell[data-theme='light'] .bulk-enquiry-list, .app-shell[data-theme='light'] .bulk-enquiry-details, .app-shell[data-theme='light'] .rental-schedule-panel { border-color: #e4ddcf; background: #fffefa; }
+.app-shell[data-theme='light'] .rental-calendar-heading h3, .app-shell[data-theme='light'] .size-profile-form h3, .app-shell[data-theme='light'] .bulk-requirements-heading h3, .app-shell[data-theme='light'] .school-enquiry-form .panel-heading h2, .app-shell[data-theme='light'] .enquiry-lookup-card h2, .app-shell[data-theme='light'] .bulk-enquiry-details .panel-heading h2 { color: #30291f; }
+.app-shell[data-theme='light'] .calendar-month-controls { color: #352f24; }
+.app-shell[data-theme='light'] .calendar-month-controls button, .app-shell[data-theme='light'] .rental-schedule-filters select, .app-shell[data-theme='light'] .rental-schedule-filters input { border-color: #dfd6c3; background: #fffefa; color: #60491e; }
+.app-shell[data-theme='light'] .calendar-legend, .app-shell[data-theme='light'] .calendar-selection-note, .app-shell[data-theme='light'] .size-profile-intro, .app-shell[data-theme='light'] .size-profile-card-heading small, .app-shell[data-theme='light'] .size-profile-card > p, .app-shell[data-theme='light'] .size-profile-measurements, .app-shell[data-theme='light'] .rental-card-details span, .app-shell[data-theme='light'] .rental-fitting-note, .app-shell[data-theme='light'] .enquiry-lookup-card > p:not(.eyebrow) { color: #625a4c; }
+.app-shell[data-theme='light'] .calendar-weekday { color: #80632a; }
+.app-shell[data-theme='light'] .calendar-day { border-color: #d7e2c9; background: #f0f5eb; color: #3e5736; }
+.app-shell[data-theme='light'] .calendar-day small { color: #496744; }
+.app-shell[data-theme='light'] .calendar-day.is-booked { border-color: #ead9d4; background: #fbf0ec; color: #9c6559; }
+.app-shell[data-theme='light'] .calendar-day.is-booked small { color: #9c6559; }
+.app-shell[data-theme='light'] .calendar-day.is-selected { border-color: #a8843e; background: #f1e8d5; color: #60491e; }
+.app-shell[data-theme='light'] .calendar-day.is-selected small { color: #60491e; }
+.app-shell[data-theme='light'] .booking-size-profile, .app-shell[data-theme='light'] .size-profile-form, .app-shell[data-theme='light'] .size-profile-card, .app-shell[data-theme='light'] .admin-rental-card, .app-shell[data-theme='light'] .bulk-requirement-row, .app-shell[data-theme='light'] .bulk-enquiry-list-item, .app-shell[data-theme='light'] .bulk-contact-grid, .app-shell[data-theme='light'] .quotation-totals { border-color: #e4ddcf; background: #faf8f3; }
+.app-shell[data-theme='light'] .size-profile-card-heading b, .app-shell[data-theme='light'] .size-profile-measurements b, .app-shell[data-theme='light'] .rental-card-details b, .app-shell[data-theme='light'] .rental-edit-forms form > b, .app-shell[data-theme='light'] .bulk-enquiry-list-top b, .app-shell[data-theme='light'] .bulk-contact-grid b, .app-shell[data-theme='light'] .quotation-totals b { color: #352f24; }
+.app-shell[data-theme='light'] .profile-size-badge, .app-shell[data-theme='light'] .rental-status { background: #eee5d2; color: #60491e; }
+.app-shell[data-theme='light'] .rental-status.status-rejected, .app-shell[data-theme='light'] .rental-status.status-overdue { background: #fbf0ec; color: #8d3c2a; }
+.app-shell[data-theme='light'] .rental-status.status-confirmed { background: #e8f1e7; color: #3f6b41; }
+.app-shell[data-theme='light'] .rental-edit-forms, .app-shell[data-theme='light'] .bulk-admin-line { border-color: #e4ddcf; }
+.app-shell[data-theme='light'] .rental-edit-forms input, .app-shell[data-theme='light'] .bulk-admin-line input, .app-shell[data-theme='light'] .bulk-admin-line select { border-color: #d7cebc; background: #fffefa; color: #30291f; }
+.app-shell[data-theme='light'] .bulk-requirements-heading span, .app-shell[data-theme='light'] .bulk-enquiry-list-item, .app-shell[data-theme='light'] .bulk-enquiry-list-item > small, .app-shell[data-theme='light'] .bulk-contact-grid span, .app-shell[data-theme='light'] .bulk-instructions, .app-shell[data-theme='light'] .stock-check, .app-shell[data-theme='light'] .quotation-totals { color: #625a4c; }
+.app-shell[data-theme='light'] .bulk-enquiry-list-item.selected { border-color: #bda56f; background: #f8f3e8; }
+.app-shell[data-theme='light'] .bulk-admin-line-heading { background: #f2ede2; color: #6e5420; }
+.app-shell[data-theme='light'] .enquiry-success { border-color: #c8d8c0; background: #f0f5eb; color: #3f6b41; }
+.app-shell[data-theme='light'] .enquiry-success strong, .app-shell[data-theme='light'] .quotation-totals strong { color: #70551e; }
+.app-shell[data-theme='light'] .enquiry-status-result { background: #e8f1e7; color: #3f6b41; }
+.app-shell[data-theme='light'] .enquiry-status-result.has-error { background: #fbf0ec; color: #8d3c2a; }
+.app-shell[data-theme='light'] .enquiry-status-key span { border-color: #dfd6c3; color: #625a4c; }
+
+@media (max-width: 900px) {
+  .school-booking-layout { grid-template-columns: 1fr; }
+  .enquiry-lookup-card { order: -1; }
+  .bulk-admin-layout { grid-template-columns: 1fr; }
+  .bulk-enquiry-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .bulk-enquiry-list > .form-label { grid-column: 1 / -1; }
+}
+@media (max-width: 700px) {
+  .size-profile-grid { grid-template-columns: 1fr; }
+  .rental-card-details { grid-template-columns: 1fr; gap: 9px; }
+  .rental-edit-forms { grid-template-columns: 1fr; }
+  .quote-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .school-enquiry-form, .enquiry-lookup-card, .bulk-enquiry-details, .rental-schedule-panel, .size-profiles-panel { padding: 14px; }
+}
+@media (max-width: 520px) {
+  .rental-calendar-heading { align-items: flex-start; flex-direction: column; }
+  .rental-calendar-heading .calendar-month-controls { width: 100%; justify-content: space-between; }
+  .calendar-day { min-height: 36px; }
+  .size-profile-list { grid-template-columns: 1fr; }
+  .bulk-form-grid, .bulk-contact-grid, .quote-controls, .quotation-totals { grid-template-columns: 1fr; }
+  .bulk-requirement-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bulk-requirement-row > .form-label:first-child { grid-column: 1 / -1; }
+  .bulk-requirement-row .remove-requirement { grid-column: 1 / -1; justify-self: start; }
+  .bulk-enquiry-list { grid-template-columns: 1fr; }
+  .bulk-enquiry-list > .form-label { grid-column: auto; }
+  .bulk-admin-actions .primary-button, .bulk-admin-actions .secondary-button { width: 100%; }
+}
+@media print {
+  .sidebar, .topbar, .site-footer, .admin-heading, .bulk-enquiry-list, .bulk-admin-actions, .print-quote-button { display: none !important; }
+  .main-area { margin: 0; padding: 0; }
+  .bulk-admin-layout { display: block; }
+  .bulk-enquiry-details { border: 0; color: #111; background: white; }
+  .bulk-enquiry-details * { color: #111 !important; }
+}

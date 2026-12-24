@@ -18,6 +18,14 @@ function matches(document, filter) {
 function createFakeDatabase() {
   const collections = new Map();
   return {
+    client: {
+      startSession() {
+        return {
+          async withTransaction(work) { return work(); },
+          async endSession() {},
+        };
+      },
+    },
     collection(name) {
       if (!collections.has(name)) collections.set(name, []);
       const documents = collections.get(name);
@@ -68,6 +76,7 @@ function createFakeDatabase() {
           }
           return {
             upsertedCount: inserted ? 1 : 0,
+            matchedCount: inserted ? 0 : 1,
             modifiedCount: original === JSON.stringify(document) ? 0 : 1,
           };
         },
@@ -205,4 +214,117 @@ test('deletes a customer and bookings tied to current, previous, or phone contac
   const dashboard = await store.getDashboard();
   assert.equal(dashboard.users.length, 0);
   assert.deepEqual(dashboard.bookings.map((booking) => booking.id), ['unrelated-booking']);
+});
+
+test('reserves rental inventory inside a Mongo transaction and does not expose customer size-profile ownership', async () => {
+  const store = createMongoStore(createFakeDatabase());
+  await store.initialize();
+  await store.bootstrap({ dresses: [{ id: 1, name: 'Royal Maharaja', stock: 1 }], bookings: [], users: [] });
+  const profileOwner = await store.upsertCustomer({
+    name: 'Family',
+    email: 'family@example.com',
+    phone: '9876543210',
+    joined: '24 Dec 2026',
+  });
+  const profile = await store.saveCustomerSizeProfile(profileOwner._id, {
+    id: 'size-profile-1',
+    name: 'Aarav',
+    age: 7,
+    height: 122,
+    chest: 63,
+    waist: 58,
+    shoulder: 30,
+    shoeSize: '',
+    notes: 'Room for layers',
+    createdAt: '2026-12-24T00:00:00.000Z',
+  });
+  assert.equal(profile.customerId, undefined);
+  assert.equal((await store.getCustomerSizeProfiles('some-other-customer')).length, 0);
+  assert.equal((await store.getCustomerSizeProfile(profileOwner._id, profile.id)).name, 'Aarav');
+
+  const booking = {
+    id: 'rental-1',
+    dressId: 1,
+    mode: 'rent',
+    quantity: 1,
+    startDate: '2027-01-02',
+    endDate: '2027-01-04',
+    status: 'Pending',
+    customerEmail: 'family@example.com',
+    customerName: 'Family',
+    customerPhone: '9876543210',
+    customerAddress: '',
+    createdAt: '2027-01-01',
+  };
+  const isAvailable = (dress, bookingRecords) => dress.stock - bookingRecords
+    .filter((record) => record.dressId === dress.id && record.status !== 'Cancelled'
+      && record.startDate < booking.endDate && record.endDate > booking.startDate)
+    .reduce((total, record) => total + record.quantity, 0) >= booking.quantity;
+  assert.equal((await store.reserveBooking(booking, isAvailable)).available, true);
+  assert.equal((await store.reserveBooking({ ...booking, id: 'rental-2' }, isAvailable)).available, false);
+  assert.equal((await store.getDashboard()).bookings.length, 1);
+});
+
+test('stores bulk enquiry records and keeps public status lookups free of contact details', async () => {
+  const store = createMongoStore(createFakeDatabase());
+  await store.initialize();
+  const enquiry = {
+    id: 'group-enquiry-1',
+    schoolName: 'Rainbow School',
+    email: 'riya@example.com',
+    status: 'Pending',
+    updatedAt: '2027-01-01T00:00:00.000Z',
+    requirements: [{ id: 'line-1', costumeName: 'Krishna', quantity: 10, mode: 'rent', quotedUnitPrice: 0 }],
+  };
+  await store.createBulkEnquiry(enquiry);
+  assert.deepEqual(await store.getPublicBulkEnquiry(enquiry.id, 'riya@example.com'), {
+    id: enquiry.id,
+    status: 'Pending',
+    updatedAt: enquiry.updatedAt,
+  });
+  assert.equal(await store.getPublicBulkEnquiry(enquiry.id, 'wrong@example.com'), null);
+  assert.equal((await store.getBulkEnquiries())[0].schoolName, 'Rainbow School');
+  await store.updateBulkEnquiry(enquiry.id, { status: 'Quotation Sent' });
+  assert.equal((await store.getPublicBulkEnquiry(enquiry.id, enquiry.email)).status, 'Quotation Sent');
+});
+
+test('converts confirmed group enquiries atomically and updates shared inventory bookings', async () => {
+  const store = createMongoStore(createFakeDatabase());
+  await store.initialize();
+  await store.bootstrap({ dresses: [{ id: 1, name: 'Royal Maharaja', stock: 5 }], bookings: [], users: [] });
+  const enquiry = {
+    id: 'group-enquiry-2',
+    schoolName: 'Rainbow School',
+    contactName: 'Riya Sharma',
+    email: 'riya@example.com',
+    phone: '9876543210',
+    status: 'Confirmed',
+    eventDate: '2027-01-02',
+    createdAt: '2027-01-01',
+  };
+  await store.createBulkEnquiry(enquiry);
+  const booking = {
+    id: 'group-booking-1',
+    dressId: 1,
+    dressName: 'Royal Maharaja',
+    mode: 'rent',
+    quantity: 3,
+    startDate: '2027-01-02',
+    endDate: '2027-01-03',
+    status: 'Confirmed',
+    customerName: enquiry.contactName,
+    customerPhone: enquiry.phone,
+    customerEmail: enquiry.email,
+    createdAt: '2027-01-01',
+  };
+  const isAvailable = (dress, bookings, proposed) => dress.stock - bookings
+    .filter((record) => record.dressId === dress.id && record.mode === proposed.mode
+      && record.startDate < proposed.endDate && record.endDate > proposed.startDate)
+    .reduce((total, record) => total + record.quantity, 0) >= proposed.quantity;
+
+  const result = await store.convertBulkEnquiry(enquiry.id, [booking], isAvailable);
+  assert.equal(result.converted, true);
+  assert.equal((await store.getDashboard()).bookings.length, 1);
+  assert.equal((await store.getBulkEnquiry(enquiry.id)).status, 'Processing');
+  assert.equal((await store.convertBulkEnquiry(enquiry.id, [booking], isAvailable)).conflict, true);
 });

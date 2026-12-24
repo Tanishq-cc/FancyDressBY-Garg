@@ -7,7 +7,7 @@ const CONFIGURATION_ERROR = 'Set valid SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_U
 function createSmtpEmailSender({ env = process.env, createTransport = nodemailer.createTransport } = {}) {
   let transport;
 
-  return async ({ to, code }) => {
+  return async ({ to, code, subject, text }) => {
     const host = String(env.SMTP_HOST || '').trim();
     const port = Number(env.SMTP_PORT);
     const secureValue = String(env.SMTP_SECURE || '').trim().toLowerCase();
@@ -41,8 +41,8 @@ function createSmtpEmailSender({ env = process.env, createTransport = nodemailer
     await transport.sendMail({
       from,
       to,
-      subject: 'Your House of Garg verification code',
-      text: `Your House of Garg email verification code is ${code}. It expires in 10 minutes. If you did not request this, you can ignore this email.`,
+      subject: subject || 'Your House of Garg verification code',
+      text: text || `Your House of Garg email verification code is ${code}. It expires in 10 minutes. If you did not request this, you can ignore this email.`,
     });
   };
 }

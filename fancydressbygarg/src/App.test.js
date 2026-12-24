@@ -10,6 +10,8 @@ beforeEach(() => {
   window.localStorage.removeItem('house-of-garg-session');
   const apiBookings = new Map();
   const apiCustomers = new Map();
+  const apiSizeProfiles = [];
+  const apiEnquiries = new Map();
   let activeCustomerSession = null;
   let adminDashboard = { initialized: false, dresses: [], bookings: [], users: [] };
   [
@@ -58,6 +60,68 @@ beforeEach(() => {
       activeCustomerSession = updatedCustomer;
       const { password, ...safeCustomer } = updatedCustomer;
       return apiResponse({ customer: safeCustomer });
+    }
+    if (url === '/api/customer/size-profiles') {
+      if (!activeCustomerSession) return apiResponse({ message: 'Customer sign-in is required.' }, 401);
+      const ownerProfiles = apiSizeProfiles.filter((profile) => profile.owner === activeCustomerSession.email);
+      if (options.method === 'POST') {
+        const profile = { ...body, id: `profile-${apiSizeProfiles.length + 1}`, owner: activeCustomerSession.email };
+        apiSizeProfiles.push(profile);
+        const { owner, ...safeProfile } = profile;
+        return apiResponse({ profile: safeProfile }, 201);
+      }
+      return apiResponse({ profiles: ownerProfiles.map(({ owner, ...profile }) => profile) });
+    }
+    const sizeProfileMatch = url.match(/^\/api\/customer\/size-profiles\/([^/?]+)/);
+    if (sizeProfileMatch) {
+      if (!activeCustomerSession) return apiResponse({ message: 'Customer sign-in is required.' }, 401);
+      const profileIndex = apiSizeProfiles.findIndex((profile) => profile.id === decodeURIComponent(sizeProfileMatch[1])
+        && profile.owner === activeCustomerSession.email);
+      if (profileIndex < 0) return apiResponse({ message: 'Size profile not found.' }, 404);
+      if (options.method === 'DELETE') {
+        apiSizeProfiles.splice(profileIndex, 1);
+        return apiResponse({ message: 'Size profile deleted.' });
+      }
+      const profile = { ...apiSizeProfiles[profileIndex], ...body };
+      apiSizeProfiles[profileIndex] = profile;
+      const { owner, ...safeProfile } = profile;
+      return apiResponse({ profile: safeProfile });
+    }
+    if (url === '/api/bulk-enquiries' && options.method === 'POST') {
+      const enquiry = { ...body, id: `enquiry-${apiEnquiries.size + 1}`, status: 'Pending' };
+      apiEnquiries.set(enquiry.id, enquiry);
+      return apiResponse({ id: enquiry.id, status: enquiry.status }, 201);
+    }
+    if (url === '/api/admin/bulk-enquiries') return apiResponse({ enquiries: [...apiEnquiries.values()] });
+    const publicEnquiryMatch = url.match(/^\/api\/bulk-enquiries\/([^?]+)/);
+    if (publicEnquiryMatch) {
+      const requestUrl = new URL(url, 'http://localhost');
+      const enquiry = apiEnquiries.get(decodeURIComponent(publicEnquiryMatch[1]));
+      if (!enquiry || enquiry.email !== requestUrl.searchParams.get('email')) {
+        return apiResponse({ message: 'No enquiry matched that ID and email address.' }, 404);
+      }
+      return apiResponse({ id: enquiry.id, status: enquiry.status });
+    }
+    const sendQuotationMatch = url.match(/^\/api\/admin\/bulk-enquiries\/([^/]+)\/send-quotation$/);
+    if (sendQuotationMatch && options.method === 'POST') {
+      const id = decodeURIComponent(sendQuotationMatch[1]);
+      const enquiry = { ...apiEnquiries.get(id), quotation: { ...apiEnquiries.get(id).quotation, sentAt: new Date().toISOString() } };
+      apiEnquiries.set(id, enquiry);
+      return apiResponse({ enquiry, message: 'Quotation emailed to the contact.' });
+    }
+    const adminEnquiryMatch = url.match(/^\/api\/admin\/bulk-enquiries\/([^/]+)$/);
+    if (adminEnquiryMatch && options.method === 'PATCH') {
+      const id = decodeURIComponent(adminEnquiryMatch[1]);
+      const enquiry = { ...apiEnquiries.get(id), ...body };
+      apiEnquiries.set(id, enquiry);
+      return apiResponse({ enquiry });
+    }
+    const adminConvertMatch = url.match(/^\/api\/admin\/bulk-enquiries\/([^/]+)\/convert$/);
+    if (adminConvertMatch && options.method === 'POST') {
+      const id = decodeURIComponent(adminConvertMatch[1]);
+      const enquiry = { ...apiEnquiries.get(id), status: 'Processing' };
+      apiEnquiries.set(id, enquiry);
+      return apiResponse({ bookings: [], message: 'Group enquiry converted to bookings.' });
     }
     if (url === '/api/admin/dashboard') return apiResponse(adminDashboard);
     if (url === '/api/admin/bootstrap') {
@@ -110,6 +174,8 @@ beforeEach(() => {
         : 0;
       const dailyRate = body.mode === 'rent' ? dress.price : 0;
       const rentTotal = dailyRate * rentalDays * body.quantity;
+      const selectedSizeProfile = apiSizeProfiles.find((profile) => profile.id === body.sizeProfileId
+        && profile.owner === activeCustomerSession?.email);
       const booking = {
         ...body,
         id: Date.now() + apiBookings.size,
@@ -121,8 +187,11 @@ beforeEach(() => {
         depositRefunded: false,
         total: body.mode === 'rent' ? rentTotal + dailyRate * body.quantity : dress.buyPrice * body.quantity,
         bookingSource: url === '/api/admin/bookings' ? 'In-store' : 'Online',
-        status: 'Confirmed',
-        returnStatus: body.mode === 'rent' ? 'Out' : null,
+        status: url === '/api/bookings' && body.mode === 'rent' ? 'Pending' : 'Confirmed',
+        returnStatus: body.mode === 'rent' ? url === '/api/bookings' ? 'Pending' : 'Out' : null,
+        ...(selectedSizeProfile ? { sizeProfileSnapshot: Object.fromEntries(
+          Object.entries(selectedSizeProfile).filter(([key]) => key !== 'owner'),
+        ) } : {}),
         createdAt: new Date().toISOString().slice(0, 10),
       };
       apiBookings.set(String(booking.id), booking);
@@ -158,6 +227,14 @@ beforeEach(() => {
               depositRefunded: true,
               depositRefundedAt: new Date().toISOString().slice(0, 10),
             }
+          : body.action === 'approve'
+            ? { ...booking, status: 'Confirmed', returnStatus: 'Out' }
+            : body.action === 'reject'
+              ? { ...booking, status: 'Rejected', returnStatus: 'Rejected' }
+              : body.action === 'damage'
+                ? { ...booking, returnStatus: 'Damaged', damagedAt: new Date().toISOString().slice(0, 10) }
+                : ['extend', 'modify'].includes(body.action)
+                  ? { ...booking, ...body }
           : {
               ...booking,
               status: 'Cancelled',
@@ -261,9 +338,9 @@ test('opens the costume detail page with its chart and live rent-or-buy bill', a
   fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'collection@example.com' } });
   fireEvent.change(screen.getByLabelText('Address'), { target: { value: '1 Collection Road' } });
   expect(screen.getByText(/Refundable security deposit · one-day rent × 2/)).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: /confirm rental · ₹6,392/i })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /request rental · ₹6,392/i })).toBeInTheDocument();
   expect(screen.getByText('Total to pay')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: /confirm rental · ₹6,392/i }));
+  fireEvent.click(screen.getByRole('button', { name: /request rental · ₹6,392/i }));
   await waitFor(() => expect(screen.getByText('6 pieces available for selected dates')).toBeInTheDocument());
 });
 
@@ -293,7 +370,7 @@ test('opens distinct family and administrator dashboards after sign-in', async (
   fireEvent.change(screen.getByLabelText('Customer name'), { target: { value: 'Guest Family' } });
   fireEvent.change(screen.getByLabelText('Phone number'), { target: { value: '9876500001' } });
   fireEvent.change(screen.getByLabelText('Address'), { target: { value: '2 Guest Road' } });
-  fireEvent.click(screen.getByRole('button', { name: /confirm rental · ₹2,397/i }));
+  fireEvent.click(screen.getByRole('button', { name: /request rental · ₹2,397/i }));
   await waitFor(() => expect(screen.getByText('7 pieces available for selected dates')).toBeInTheDocument());
   fireEvent.click(screen.getByRole('button', { name: /guest/i }));
   expect(screen.getByRole('heading', { name: 'Bookings' })).toBeInTheDocument();
@@ -716,7 +793,7 @@ test('shows online customer rentals in the admin panel after a page reload', asy
   fireEvent.change(screen.getByLabelText('Customer name'), { target: { value: 'Online Buyer' } });
   fireEvent.change(screen.getByLabelText('Phone number'), { target: { value: '9876500002' } });
   fireEvent.change(screen.getByLabelText('Address'), { target: { value: '3 Buyer Road' } });
-  fireEvent.click(screen.getByRole('button', { name: /confirm rental · ₹2,397/i }));
+  fireEvent.click(screen.getByRole('button', { name: /request rental · ₹2,397/i }));
   await waitFor(() => expect(JSON.parse(window.localStorage.getItem('house-of-garg-bookings'))).toHaveLength(1));
 
   unmount();
@@ -725,7 +802,7 @@ test('shows online customer rentals in the admin panel after a page reload', asy
   expect(screen.getByRole('heading', { name: 'Administrator sign in' })).toBeInTheDocument();
   await signInAsAdmin();
 
-  expect(screen.getByText('1 confirmed')).toBeInTheDocument();
+  expect(screen.getByText('1 active orders')).toBeInTheDocument();
   expect(screen.getAllByText('buyer@example.com')).toHaveLength(2);
   expect(screen.getByText('Online')).toBeInTheDocument();
   expect(screen.getByText('₹2,397')).toBeInTheDocument();
@@ -756,7 +833,7 @@ test('refreshes an open admin panel when another tab adds a booking', async () =
   window.localStorage.setItem('house-of-garg-bookings', savedBookings);
   fireEvent(window, new StorageEvent('storage', { key: 'house-of-garg-bookings', newValue: savedBookings }));
 
-  expect(screen.getByText('1 confirmed')).toBeInTheDocument();
+  expect(screen.getByText('1 active orders')).toBeInTheDocument();
   expect(screen.getByText('online@example.com')).toBeInTheDocument();
 });
 
@@ -882,10 +959,135 @@ test('allows an administrator to cancel a user purchase', async () => {
   await signInAsAdmin();
   fireEvent.click(screen.getByRole('button', { name: 'Cancel booking' }));
 
-  await waitFor(() => expect(screen.getByText('0 confirmed')).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByText('0 active orders')).toBeInTheDocument());
   expect(screen.getByText(/Cancelled/)).toBeInTheDocument();
   expect(JSON.parse(window.localStorage.getItem('house-of-garg-bookings'))[0]).toEqual(expect.objectContaining({
     status: 'Cancelled',
     cancelledBy: 'Admin',
   }));
+});
+
+test('saves private family size profiles and attaches the selected profile to a rental request', async () => {
+  render(<App />);
+  fireEvent.click(screen.getByRole('button', { name: /my account/i }));
+  fireEvent.change(screen.getByPlaceholderText('you@example.com'), { target: { value: 'family@example.com' } });
+  fireEvent.change(screen.getByPlaceholderText('At least 6 characters'), { target: { value: 'family-password' } });
+  fireEvent.click(screen.getByRole('button', { name: /log in as user/i }));
+  await screen.findByRole('heading', { name: 'Welcome, Guest' });
+
+  fireEvent.change(screen.getByLabelText('Profile name'), { target: { value: 'Aarav' } });
+  fireEvent.change(screen.getByLabelText('Age'), { target: { value: '7' } });
+  fireEvent.change(screen.getByLabelText('Height (cm)'), { target: { value: '122' } });
+  fireEvent.change(screen.getByLabelText('Chest (cm)'), { target: { value: '63' } });
+  fireEvent.change(screen.getByLabelText('Waist (cm)'), { target: { value: '58' } });
+  fireEvent.change(screen.getByLabelText('Shoulder (cm)'), { target: { value: '30' } });
+  fireEvent.change(screen.getByLabelText('Fitting notes'), { target: { value: 'Room for layers' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add size profile' }));
+  expect(await screen.findByText('Aarav')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Collection' }));
+  fireEvent.click(screen.getAllByRole('button', { name: /view details & size chart/i })[0]);
+  fireEvent.change(screen.getByLabelText('Saved fitting profile'), { target: { value: 'profile-1' } });
+  expect(screen.getByText('Recommended size: M')).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Phone number'), { target: { value: '9876543210' } });
+  fireEvent.change(screen.getByLabelText('Address'), { target: { value: '1 Family Road' } });
+  fireEvent.click(screen.getByRole('button', { name: /request rental/i }));
+
+  await waitFor(() => {
+    const request = global.fetch.mock.calls.find(([url]) => url === '/api/bookings');
+    expect(JSON.parse(request[1].body).sizeProfileId).toBe('profile-1');
+  });
+  await waitFor(() => expect(window.localStorage.getItem('house-of-garg-bookings')).not.toContain('sizeProfileSnapshot'));
+});
+
+test('submits multiple school costume requirements and checks enquiry status', async () => {
+  render(<App />);
+  fireEvent.click(screen.getByRole('button', { name: 'School & groups' }));
+  fireEvent.change(screen.getByLabelText('School / organisation'), { target: { value: 'Rainbow School' } });
+  fireEvent.change(screen.getByLabelText('Contact person'), { target: { value: 'Riya Sharma' } });
+  fireEvent.change(screen.getByLabelText('Phone number'), { target: { value: '9876543210' } });
+  fireEvent.change(screen.getAllByLabelText('Email address')[0], { target: { value: 'riya@example.com' } });
+  fireEvent.change(screen.getByLabelText('Event name'), { target: { value: 'Annual Day' } });
+  const eventDate = new Date();
+  eventDate.setDate(eventDate.getDate() + 10);
+  const dateValue = `${eventDate.getFullYear()}-${String(eventDate.getMonth() + 1).padStart(2, '0')}-${String(eventDate.getDate()).padStart(2, '0')}`;
+  fireEvent.change(screen.getByLabelText('Event date'), { target: { value: dateValue } });
+  fireEvent.change(screen.getByLabelText('Participants'), { target: { value: '30' } });
+  fireEvent.change(screen.getByLabelText('Delivery / pickup'), { target: { value: 'delivery' } });
+  fireEvent.change(screen.getAllByLabelText('Costume')[0], { target: { value: 'Krishna' } });
+  fireEvent.change(screen.getAllByLabelText('Quantity')[0], { target: { value: '10' } });
+  fireEvent.click(screen.getByRole('button', { name: '+ Add costume' }));
+  fireEvent.change(screen.getAllByLabelText('Costume')[1], { target: { value: 'Radha' } });
+  fireEvent.change(screen.getAllByLabelText('Quantity')[1], { target: { value: '8' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Submit group enquiry' }));
+
+  expect(await screen.findByText('enquiry-1')).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Enquiry ID'), { target: { value: 'enquiry-1' } });
+  fireEvent.change(screen.getAllByLabelText('Email address')[1], { target: { value: 'riya@example.com' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Check status' }));
+  expect(await screen.findByText('Pending')).toBeInTheDocument();
+  const submission = global.fetch.mock.calls.find(([url, options]) => url === '/api/bulk-enquiries' && options.method === 'POST');
+  expect(JSON.parse(submission[1].body).requirements).toHaveLength(2);
+});
+
+test('lets an admin review pending rentals and prepare a school quotation', async () => {
+  const start = new Date();
+  start.setDate(start.getDate() + 3);
+  const end = new Date(start);
+  end.setDate(end.getDate() + 2);
+  const toDate = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  window.localStorage.setItem('house-of-garg-bookings', JSON.stringify([{
+    id: 'pending-rental',
+    dressId: 1,
+    dressName: 'Royal Maharaja',
+    mode: 'rent',
+    quantity: 1,
+    startDate: toDate(start),
+    endDate: toDate(end),
+    rentalDays: 2,
+    dailyRate: 799,
+    total: 2397,
+    status: 'Pending',
+    returnStatus: 'Pending',
+    customerName: 'Family',
+    customerPhone: '9876543210',
+    customerEmail: 'family@example.com',
+  }]));
+  await global.fetch('/api/bulk-enquiries', {
+    method: 'POST',
+    body: JSON.stringify({
+      schoolName: 'Rainbow School',
+      contactName: 'Riya',
+      phone: '9876543210',
+      email: 'riya@example.com',
+      eventName: 'Annual Day',
+      eventDate: toDate(start),
+      participants: 10,
+      fulfillment: 'pickup',
+      requirements: [{ costumeName: 'Royal Maharaja', quantity: 5, ageGroup: '7-9', preferredSizes: 'M', mode: 'rent' }],
+    }),
+  });
+  window.history.pushState({}, '', '/admin-login');
+  render(<App />);
+  await signInAsAdmin();
+  fireEvent.click(screen.getByRole('button', { name: 'Rental calendar' }));
+  expect(await screen.findByText('Family')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+  await waitFor(() => expect(screen.getByText('Rented')).toBeInTheDocument());
+
+  fireEvent.click(screen.getByRole('button', { name: 'School & groups' }));
+  await screen.findByRole('heading', { name: 'School & group enquiries' });
+  fireEvent.click(await screen.findByRole('button', { name: /Rainbow School/ }));
+  fireEvent.change(screen.getByLabelText('Quoted price 1'), { target: { value: '500' } });
+  fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'Quotation Sent' } });
+  fireEvent.change(screen.getByLabelText('Bulk discount'), { target: { value: '100' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save enquiry & quotation' }));
+  await waitFor(() => expect(screen.getByText('Quotation total')).toBeInTheDocument());
+  const quoteSave = global.fetch.mock.calls.filter(([url, options]) => url.includes('/api/admin/bulk-enquiries/') && options.method === 'PATCH').at(-1);
+  expect(JSON.parse(quoteSave[1].body).requirements[0].quotedUnitPrice).toBe(500);
+  fireEvent.click(screen.getByRole('button', { name: 'Send quotation email' }));
+  await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(
+    '/api/admin/bulk-enquiries/enquiry-1/send-quotation',
+    expect.objectContaining({ method: 'POST' }),
+  ));
 });
