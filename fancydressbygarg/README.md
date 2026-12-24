@@ -15,7 +15,7 @@ The API sends single-use six-digit email verification codes. Codes expire after 
 
 For a single-process production preview, run `npm run build` and then `npm run start:api`. The Node server serves the build and the verification API on the configured `PORT`.
 
-For a combined Vercel deployment, set the Vercel project root directory to `fancydressbygarg`. `vercel.json` builds the storefront and routes `/api/*` to the catch-all Vercel Function in `api/`. Set `MONGODB_URI`, `MONGODB_DB`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `OTP_SECRET`, and all SMTP variables from `.env.example` in Vercel Project Settings → Environment Variables. `OTP_SECRET` must be at least 32 characters. Customer/admin sessions and OTP challenges are stored in MongoDB so they persist between serverless invocations. A local `.env` file is not deployed; never commit secrets.
+For a combined Vercel deployment, set the Vercel project root directory to `fancydressbygarg`. `vercel.json` builds the storefront and rewrites `/api/*` requests through the shared Vercel Function in `api/handler.mjs`. Set `MONGODB_URI`, `MONGODB_DB`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `OTP_SECRET`, and all SMTP variables from `.env.example` in Vercel Project Settings → Environment Variables. `OTP_SECRET` must be at least 32 characters. Customer/admin sessions and OTP challenges are stored in MongoDB so they persist between serverless invocations. A local `.env` file is not deployed; never commit secrets.
 
 ## Important demo limitations
 

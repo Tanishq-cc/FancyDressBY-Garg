@@ -19,14 +19,19 @@ test('exports a Vercel function that forwards requests to the shared API server'
       },
     },
   }));
-  const request = { method: 'GET', url: '/api/catalog' };
+  const request = {
+    method: 'GET',
+    url: '/api/handler?__api_path=%2Fapi%2Fauth%2Fcustomer%2Fsession&source=web',
+    headers: { host: 'example.com' },
+  };
   const response = new EventEmitter();
-  const vercelRoute = await import('../api/[...path].mjs');
+  const vercelRoute = await import('../api/handler.mjs');
 
   assert.equal(typeof vercelRoute.default, 'function');
   assert.deepEqual(vercelRoute.config, { api: { bodyParser: false } });
   await handler(request, response);
   assert.deepEqual(forwarded, ['request', request, response]);
+  assert.equal(request.url, '/api/auth/customer/session?source=web');
 });
 
 const { createServer } = require('./index');

@@ -64,6 +64,13 @@ async function getApiServer() {
 }
 
 function dispatchRequest(server, request, response) {
+  const requestUrl = new URL(request.url, `http://${request.headers.host || 'localhost'}`);
+  const apiPath = requestUrl.searchParams.get('__api_path');
+  if (apiPath) {
+    requestUrl.searchParams.delete('__api_path');
+    request.url = `${apiPath}${requestUrl.search}`;
+  }
+
   return new Promise((resolve, reject) => {
     response.once('finish', resolve);
     response.once('close', resolve);
