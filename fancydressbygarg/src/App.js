@@ -31,7 +31,8 @@ const DRESSES_STORAGE_KEY = 'house-of-garg-dresses';
 const DELETED_DRESSES_STORAGE_KEY = 'house-of-garg-deleted-dresses';
 const SESSION_STORAGE_KEY = 'house-of-garg-session';
 const DEFAULT_COSTUME_IMAGE = 'https://images.unsplash.com/photo-1531058020387-3be344556be6?auto=format&fit=crop&w=900&q=85';
-const getCustomerKey = (customer) => customer.phone?.replace(/\D/g, '') || customer.email?.trim().toLowerCase() || '';
+const normalizeEmail = (email) => typeof email === 'string' ? email.trim().toLowerCase() : '';
+const getCustomerKey = (customer) => (typeof customer.phone === 'string' ? customer.phone.replace(/\D/g, '') : '') || normalizeEmail(customer.email);
 
 const requestApi = async (url, { body, headers = {}, ...options } = {}) => {
   const response = await fetch(url, {
@@ -611,7 +612,7 @@ function App() {
 
     setCurrentUser(signedInUser);
     if (authRole === 'User' && authMode === 'Sign up') {
-      setUsers((items) => [newCustomer, ...items.filter((item) => item.email?.toLowerCase() !== email)]);
+      setUsers((items) => [newCustomer, ...items.filter((item) => normalizeEmail(item.email) !== email)]);
     }
     setAuthOpen(false);
     setActiveView(authRole === 'Admin' ? 'overview' : 'account');
@@ -627,7 +628,7 @@ function App() {
     const phone = String(form.get('phone') || '').trim();
     const address = String(form.get('address') || '').trim();
 
-    if (users.some((user) => user.email?.toLowerCase() === email && user.email?.toLowerCase() !== currentUser.email.toLowerCase())) {
+    if (users.some((user) => normalizeEmail(user.email) === email && normalizeEmail(user.email) !== normalizeEmail(currentUser.email))) {
       showNotice('That email address is already associated with another account');
       return;
     }
@@ -639,8 +640,8 @@ function App() {
       });
       setCurrentUser({ ...customer, role: 'User' });
       setUsers((items) => [customer, ...items.filter((user) =>
-        user.email?.toLowerCase() !== currentUser.email.toLowerCase()
-        && user.email?.toLowerCase() !== email)]);
+        normalizeEmail(user.email) !== normalizeEmail(currentUser.email)
+        && normalizeEmail(user.email) !== email)]);
       setModal(null);
       showNotice('Profile details updated');
     } catch (error) {
@@ -895,7 +896,10 @@ function App() {
     if (currentUser.role === 'Admin') return true;
     return currentUser.role === 'User'
       && booking.bookingSource === 'Online'
-      && [currentUser.email, ...(currentUser.previousEmails || [])].some((email) => booking.customerEmail?.toLowerCase() === email.toLowerCase());
+      && [currentUser.email, ...(currentUser.previousEmails || [])]
+        .map(normalizeEmail)
+        .filter(Boolean)
+        .some((email) => normalizeEmail(booking.customerEmail) === email);
   };
 
   const cancelBooking = async (bookingId) => {
@@ -922,7 +926,7 @@ function App() {
   const confirmDetailBooking = async () => {
     const customerName = detailOrder.customerName.trim();
     const customerPhone = detailOrder.customerPhone.trim();
-    const customerEmail = detailOrder.customerEmail.trim().toLowerCase();
+    const customerEmail = normalizeEmail(detailOrder.customerEmail);
     const customerAddress = detailOrder.customerAddress.trim();
     if (!customerName || !customerPhone
       || (currentUser?.role !== 'Admin' && (!customerEmail || !customerAddress))) {
@@ -964,7 +968,7 @@ function App() {
       if (result.customer) {
         setUsers((items) => {
           const existing = items.find((item) => getCustomerKey(item) === getCustomerKey(result.customer)
-            || (result.customer.email && item.email?.toLowerCase() === result.customer.email.toLowerCase()));
+            || (result.customer.email && normalizeEmail(item.email) === normalizeEmail(result.customer.email)));
           return existing
             ? items.map((item) => getCustomerKey(item) === getCustomerKey(existing) ? result.customer : item)
             : [result.customer, ...items];
@@ -1082,15 +1086,15 @@ function App() {
 
   const renderUserDashboard = () => {
     const savedDresses = dresses.filter((dress) => saved.includes(dress.id));
-    const userEmails = [currentUser.email, ...(currentUser.previousEmails || [])].map((email) => email.toLowerCase());
-    const registeredProfile = users.find((user) => user.email && userEmails.includes(user.email.toLowerCase()));
+    const userEmails = [currentUser.email, ...(currentUser.previousEmails || [])].map(normalizeEmail).filter(Boolean);
+    const registeredProfile = users.find((user) => normalizeEmail(user.email) && userEmails.includes(normalizeEmail(user.email)));
     const profile = {
       ...currentUser,
       name: currentUser.name === 'Guest' ? registeredProfile?.name || currentUser.name : currentUser.name,
       phone: currentUser.phone || registeredProfile?.phone || '',
       address: currentUser.address || registeredProfile?.address || '',
     };
-    const userBookings = bookings.filter((booking) => userEmails.includes(booking.customerEmail?.toLowerCase()));
+    const userBookings = bookings.filter((booking) => userEmails.includes(normalizeEmail(booking.customerEmail)));
     return (
       <div className="user-dashboard">
         <div className="admin-heading">

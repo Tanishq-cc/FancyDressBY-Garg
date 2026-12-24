@@ -13,7 +13,7 @@ beforeEach(() => {
   let activeCustomerSession = null;
   let adminDashboard = { initialized: false, dresses: [], bookings: [], users: [] };
   [
-    { name: 'Guest', email: 'family@example.com', password: 'family-password', phone: '', address: '', orders: 0, joined: '24 Dec 2026', status: 'Active' },
+    { name: 'Guest', email: 'family@example.com', password: 'family-password', phone: '', address: '', previousEmails: [undefined, null], orders: 0, joined: '24 Dec 2026', status: 'Active' },
     { name: 'Riya Sharma', email: 'riya@example.com', password: 'riya-password', phone: '9876543210', address: '12 Garden Road, Jaipur', orders: 1, joined: '24 Dec 2026', status: 'Active' },
     { name: 'Booking Owner', email: 'owner@example.com', password: 'owner-password', phone: '9876500003', address: '', orders: 0, joined: '24 Dec 2026', status: 'Active' },
     { name: 'Buyer', email: 'buyer@example.com', password: 'buyer-password', phone: '', address: '', orders: 0, joined: '24 Dec 2026', status: 'Active' },
@@ -310,6 +310,17 @@ test('opens distinct family and administrator dashboards after sign-in', async (
   expect(screen.getByRole('button', { name: 'Manage costumes' })).toBeInTheDocument();
   expect(screen.getByText(new RegExp(`Rent · ${expectedRentalRange}`))).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Recent bookings' })).toBeInTheDocument();
+});
+
+test('renders customer profiles that contain invalid legacy email aliases', async () => {
+  render(<App />);
+  fireEvent.click(screen.getByRole('button', { name: /my account/i }));
+  fireEvent.change(screen.getByPlaceholderText('you@example.com'), { target: { value: 'family@example.com' } });
+  fireEvent.change(screen.getByPlaceholderText('At least 6 characters'), { target: { value: 'family-password' } });
+  fireEvent.click(screen.getByRole('button', { name: /log in as user/i }));
+
+  expect(await screen.findByRole('heading', { name: 'Welcome, Guest' })).toBeInTheDocument();
+  expect(screen.getByText('FAMILY ACCOUNT')).toBeInTheDocument();
 });
 
 test('rejects a user login when no registered account exists', async () => {
