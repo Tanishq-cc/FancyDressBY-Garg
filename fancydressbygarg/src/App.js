@@ -33,6 +33,9 @@ const SESSION_STORAGE_KEY = 'house-of-garg-session';
 const DEFAULT_COSTUME_IMAGE = 'https://images.unsplash.com/photo-1531058020387-3be344556be6?auto=format&fit=crop&w=900&q=85';
 const normalizeEmail = (email) => typeof email === 'string' ? email.trim().toLowerCase() : '';
 const getCustomerKey = (customer) => (typeof customer.phone === 'string' ? customer.phone.replace(/\D/g, '') : '') || normalizeEmail(customer.email);
+const isCustomerAccount = (customer) => customer
+  && typeof customer.name === 'string'
+  && typeof customer.email === 'string';
 
 const requestApi = async (url, { body, headers = {}, ...options } = {}) => {
   const response = await fetch(url, {
@@ -48,9 +51,12 @@ const requestApi = async (url, { body, headers = {}, ...options } = {}) => {
   try {
     result = await response.json();
   } catch {
-    result = {};
+    if (response.ok) throw new Error('The server returned a non-JSON response. The production API route may be missing or misconfigured.');
   }
   if (!response.ok) throw Object.assign(new Error(result.message || `Request failed (${response.status}).`), { status: response.status });
+  if (!result || typeof result !== 'object' || Array.isArray(result)) {
+    throw new Error('The server returned an invalid API response.');
+  }
   return result;
 };
 
@@ -375,8 +381,12 @@ function App() {
     let active = true;
     const requestVersion = customerAuthRequestVersion.current;
     requestApi('/api/auth/customer/session')
-      .then(({ customer }) => {
+      .then((result) => {
         if (!active || requestVersion !== customerAuthRequestVersion.current) return;
+        if (!isCustomerAccount(result.customer)) {
+          throw new Error('The API did not return a valid customer session. Check the production backend configuration.');
+        }
+        const { customer } = result;
         setCurrentUser({ ...customer, role: 'User' });
         setActiveView('account');
       })
@@ -584,6 +594,9 @@ function App() {
           method: 'POST',
           body: { email, password },
         });
+        if (!admin || admin.role !== 'Admin' || typeof admin.name !== 'string' || typeof admin.email !== 'string') {
+          throw new Error('The API did not return a valid administrator session. Check the production backend configuration.');
+        }
         await requestApi('/api/auth/customer/logout', { method: 'POST' });
         const snapshot = await loadAdminDashboard(true);
         applyDashboard(snapshot);
@@ -595,12 +608,18 @@ function App() {
             body: { name, email, password },
           });
           newCustomer = result.customer;
+          if (!isCustomerAccount(newCustomer)) {
+            throw new Error('The API did not return a valid customer account. Check the production backend configuration.');
+          }
           signedInUser = { ...newCustomer, role: 'User' };
         } else {
           const result = await requestApi('/api/auth/customer/login', {
             method: 'POST',
             body: { email, password },
           });
+          if (!isCustomerAccount(result.customer)) {
+            throw new Error('The API did not return a valid customer account. Check the production backend configuration.');
+          }
           signedInUser = { ...result.customer, role: 'User' };
         }
       }
@@ -638,6 +657,9 @@ function App() {
         method: 'PUT',
         body: { name, email, phone, address },
       });
+      if (!isCustomerAccount(customer)) {
+        throw new Error('The API did not return valid customer details. Check the production backend configuration.');
+      }
       setCurrentUser({ ...customer, role: 'User' });
       setUsers((items) => [customer, ...items.filter((user) =>
         normalizeEmail(user.email) !== normalizeEmail(currentUser.email)

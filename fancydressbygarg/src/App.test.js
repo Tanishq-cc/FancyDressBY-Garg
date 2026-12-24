@@ -323,6 +323,32 @@ test('renders customer profiles that contain invalid legacy email aliases', asyn
   expect(screen.getByText('FAMILY ACCOUNT')).toBeInTheDocument();
 });
 
+test.each([
+  {
+    responseName: 'non-JSON HTML',
+    readJson: async () => { throw new SyntaxError('Unexpected token <'); },
+    errorText: 'The server returned a non-JSON response',
+  },
+  {
+    responseName: 'an empty JSON payload',
+    readJson: async () => ({}),
+    errorText: 'valid customer session',
+  },
+])('does not sign in when the session API returns $responseName', async ({ readJson, errorText }) => {
+  const fallbackFetch = global.fetch.getMockImplementation();
+  global.fetch.mockImplementation(async (url, options = {}) => {
+    if (url === '/api/auth/customer/session') {
+      return { ok: true, status: 200, json: readJson };
+    }
+    return fallbackFetch(url, options);
+  });
+  render(<App />);
+
+  expect(await screen.findByText((text) => text.includes(errorText))).toBeInTheDocument();
+  expect(screen.queryByText('User account')).not.toBeInTheDocument();
+  expect(window.localStorage.getItem('house-of-garg-session')).toBeNull();
+});
+
 test('rejects a user login when no registered account exists', async () => {
   render(<App />);
 
