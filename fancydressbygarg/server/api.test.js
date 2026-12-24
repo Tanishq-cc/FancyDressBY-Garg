@@ -36,6 +36,39 @@ test('exports a Vercel function that forwards requests to the shared API server'
 
 const { createServer } = require('./index');
 
+test('waits for persistent admin-session creation before responding to login', async (context) => {
+  const server = createServer({}, {
+    adminSessions: {
+      isConfigured: true,
+      authenticate: () => true,
+      async createSession() {
+        return {
+          cookie: 'admin_session=test-token; HttpOnly; Secure; Path=/',
+          admin: { email: 'admin@example.com', role: 'Admin', name: 'Store Admin' },
+        };
+      },
+    },
+  });
+  server.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  context.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  const address = server.address();
+
+  const response = await fetch(`http://127.0.0.1:${address.port}/api/auth/admin/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'admin@example.com', password: 'a-valid-admin-password' }),
+  });
+
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('set-cookie'), /admin_session=test-token/);
+  assert.deepEqual((await response.json()).admin, {
+    email: 'admin@example.com',
+    role: 'Admin',
+    name: 'Store Admin',
+  });
+});
+
 test('protects dashboard and costume mutations with a server-verified admin session', async (context) => {
   let costume = { id: 1, name: 'Royal Maharaja', image: 'image-url' };
   const store = {

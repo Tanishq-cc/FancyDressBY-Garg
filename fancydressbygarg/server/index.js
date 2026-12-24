@@ -383,7 +383,7 @@ function createServer(store, {
           return;
         }
         loginAttempts.delete(clientAddress);
-        const session = adminSessions.createSession();
+        const session = await adminSessions.createSession();
         respondJson(response, 200, { admin: session.admin }, { 'Set-Cookie': session.cookie });
         return;
       }
