@@ -31,6 +31,7 @@ const USERS_STORAGE_KEY = 'house-of-garg-users';
 const DRESSES_STORAGE_KEY = 'house-of-garg-dresses';
 const DELETED_DRESSES_STORAGE_KEY = 'house-of-garg-deleted-dresses';
 const SESSION_STORAGE_KEY = 'house-of-garg-session';
+const CATALOG_REFRESH_INTERVAL_MS = 10000;
 const DEFAULT_COSTUME_IMAGE = 'https://images.unsplash.com/photo-1531058020387-3be344556be6?auto=format&fit=crop&w=900&q=85';
 const normalizeEmail = (email) => typeof email === 'string' ? email.trim().toLowerCase() : '';
 const getCustomerKey = (customer) => (typeof customer.phone === 'string' ? customer.phone.replace(/\D/g, '') : '') || normalizeEmail(customer.email);
@@ -565,7 +566,10 @@ function App() {
   useEffect(() => {
     if (currentUser?.role === 'Admin') return undefined;
     let active = true;
+    let refreshing = false;
     const syncCatalog = async () => {
+      if (refreshing || document.visibilityState === 'hidden') return;
+      refreshing = true;
       try {
         const catalog = await requestApi('/api/catalog');
         if (active && catalog.initialized) {
@@ -577,14 +581,18 @@ function App() {
         }
       } catch (error) {
         if (active) setNotice(`Shared store could not be refreshed: ${error.message}`);
+      } finally {
+        refreshing = false;
       }
     };
-    const interval = window.setInterval(syncCatalog, 30000);
+    const interval = window.setInterval(syncCatalog, CATALOG_REFRESH_INTERVAL_MS);
     window.addEventListener('focus', syncCatalog);
+    document.addEventListener('visibilitychange', syncCatalog);
     return () => {
       active = false;
       window.clearInterval(interval);
       window.removeEventListener('focus', syncCatalog);
+      document.removeEventListener('visibilitychange', syncCatalog);
     };
   }, [currentUser?.role]);
 

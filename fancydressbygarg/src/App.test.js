@@ -870,6 +870,70 @@ test('renders when browser storage quota is exceeded', () => {
   expect(screen.getByText('Browser storage is full. Some changes may not be saved on this device.')).toBeInTheDocument();
 });
 
+test('refreshes costume availability when another customer books a piece', async () => {
+  jest.useFakeTimers();
+  let catalogBookings = [];
+  const dress = {
+    id: 99,
+    name: 'Shared costume',
+    category: 'Adventure',
+    age: '5–8 years',
+    price: 500,
+    buyPrice: 1500,
+    rating: '5.0',
+    stock: 3,
+    color: 'sky',
+    image: 'https://example.com/costume.png',
+    sizes: ['S', 'M'],
+    sizeChart: [],
+  };
+  global.fetch.mockImplementation(async (url) => {
+    if (url === '/api/catalog') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ initialized: true, dresses: [dress], bookings: catalogBookings }),
+      };
+    }
+    return { ok: false, status: 401, json: async () => ({ message: 'Not signed in.' }) };
+  });
+
+  try {
+    await act(async () => {
+      render(<App />);
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByText('3 pieces available to rent today')).toBeInTheDocument();
+    const startDate = new Date();
+    const endDate = new Date(startDate);
+    endDate.setDate(endDate.getDate() + 1);
+    const toDateInput = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    catalogBookings = [{
+      id: 'shared-booking',
+      dressId: dress.id,
+      mode: 'rent',
+      quantity: 1,
+      startDate: toDateInput(startDate),
+      endDate: toDateInput(endDate),
+      status: 'Pending',
+      returnStatus: 'Pending',
+    }];
+
+    await act(async () => {
+      jest.advanceTimersByTime(10000);
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText('2 pieces available to rent today')).toBeInTheDocument();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 test('requires a verified email before completing user sign-up', async () => {
   render(<App />);
 
